@@ -1,14 +1,22 @@
 //! `service install|remove|status`: keep the daemon running without a desktop.
 //!
-//! With systemd running: a user unit `claude-sync.service` (started at boot when lingering
+//! With systemd running: a user unit `agent-sync.service` (started at boot when lingering
 //! is on, restarted on failure). Without it (WSL without systemd, containers, minimal
 //! hosts): crontab lines, `@reboot` plus a 5-minute check. A second `daemon` exits at once
 //! (it cannot take `daemon.lock`), so the check never starts a duplicate.
 use std::path::{Path, PathBuf};
 
-pub const UNIT: &str = "claude-sync.service";
+pub const UNIT: &str = "agent-sync.service";
 /// Ends every crontab line this program owns.
-pub const CRON_MARK: &str = "# claude-sync";
+pub const CRON_MARK: &str = "# agent-sync";
+/// What v2.2.4 installed: still recognised, so `install` replaces it and `remove` removes it.
+pub const OLD_UNIT: &str = "claude-sync.service";
+pub const OLD_CRON_MARK: &str = "# claude-sync";
+
+fn ours(line: &str) -> bool {
+    let l = line.trim_end();
+    l.ends_with(CRON_MARK) || l.ends_with(OLD_CRON_MARK)
+}
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Mode {
@@ -41,7 +49,7 @@ fn quote(s: &str) -> String {
 
 pub fn unit_text(exe: &Path) -> String {
     format!(
-        "[Unit]\nDescription=claude-sync background sync\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart={} daemon\nRestart=on-failure\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n",
+        "[Unit]\nDescription=agent-sync background sync\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart={} daemon\nRestart=on-failure\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n",
         quote(&exe.to_string_lossy())
     )
 }
@@ -63,7 +71,7 @@ pub fn cron_lines(exe: &Path) -> Vec<String> {
 pub fn strip_cron(existing: &str) -> String {
     existing
         .lines()
-        .filter(|l| !l.trim_end().ends_with(CRON_MARK))
+        .filter(|l| !ours(l))
         .map(|l| format!("{l}\n"))
         .collect()
 }
@@ -78,17 +86,17 @@ pub fn merge_cron(existing: &str, exe: &Path) -> String {
     out
 }
 
-fn unit_path() -> Result<PathBuf, String> {
+fn unit_path(name: &str) -> Result<PathBuf, String> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|h| h.join(".config")))
         .ok_or("cannot find the home directory")?;
-    Ok(base.join("systemd/user").join(UNIT))
+    Ok(base.join("systemd/user").join(name))
 }
 
 fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let out = claude_sync_fs::command(cmd)
+    let out = agent_sync_fs::command(cmd)
         .args(args)
         .output()
         .map_err(|e| format!("cannot run {cmd}: {e}"))?;
@@ -117,12 +125,12 @@ fn crontab_decide(success: bool, stdout: &str, stderr: &str) -> Result<String, S
 }
 
 fn crontab_read() -> Result<String, String> {
-    let out = claude_sync_fs::command("crontab")
+    let out = agent_sync_fs::command("crontab")
         .arg("-l")
         .output()
         .map_err(|e| {
             format!(
-                "cannot run crontab: {e} (install cron, or run `claude-sync-cli daemon` yourself)"
+                "cannot run crontab: {e} (install cron, or run `agent-sync-cli daemon` yourself)"
             )
         })?;
     crontab_decide(
@@ -134,13 +142,13 @@ fn crontab_read() -> Result<String, String> {
 
 fn crontab_write(text: &str) -> Result<(), String> {
     use std::io::Write;
-    let mut child = claude_sync_fs::command("crontab")
+    let mut child = agent_sync_fs::command("crontab")
         .arg("-")
         .stdin(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| {
             format!(
-                "cannot run crontab: {e} (install cron, or run `claude-sync-cli daemon` yourself)"
+                "cannot run crontab: {e} (install cron, or run `agent-sync-cli daemon` yourself)"
             )
         })?;
     child
@@ -170,7 +178,8 @@ pub fn install() -> Result<String, String> {
     let exe = exe()?;
     match detect() {
         Mode::Systemd => {
-            let path = unit_path()?;
+            remove_unit(OLD_UNIT)?;
+            let path = unit_path(UNIT)?;
             std::fs::create_dir_all(path.parent().ok_or("bad unit path")?)
                 .and_then(|_| std::fs::write(&path, unit_text(&exe)))
                 .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -187,7 +196,7 @@ pub fn install() -> Result<String, String> {
         Mode::Cron => {
             crontab_write(&merge_cron(&crontab_read()?, &exe))?;
             // Cron starts it within 5 minutes; start it now too.
-            let started = claude_sync_fs::command(&exe)
+            let started = agent_sync_fs::command(&exe)
                 .arg("daemon")
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
@@ -202,17 +211,26 @@ pub fn install() -> Result<String, String> {
     }
 }
 
+/// Stop, disable and delete the user unit `name`; `Ok(Some(path))` when there was one.
+fn remove_unit(name: &str) -> Result<Option<PathBuf>, String> {
+    let path = unit_path(name)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    // Not running or not enabled is fine: we are removing it anyway.
+    let _ = run("systemctl", &["--user", "disable", "--now", name]);
+    std::fs::remove_file(&path).map_err(|e| format!("cannot remove {}: {e}", path.display()))?;
+    let _ = run("systemctl", &["--user", "daemon-reload"]);
+    Ok(Some(path))
+}
+
 pub fn remove() -> Result<String, String> {
     let mut done = Vec::new();
     if systemd_running() {
-        let path = unit_path()?;
-        if path.exists() {
-            // Not running or not enabled is fine: we are removing it anyway.
-            let _ = run("systemctl", &["--user", "disable", "--now", UNIT]);
-            std::fs::remove_file(&path)
-                .map_err(|e| format!("cannot remove {}: {e}", path.display()))?;
-            let _ = run("systemctl", &["--user", "daemon-reload"]);
-            done.push(format!("removed {}", path.display()));
+        for name in [UNIT, OLD_UNIT] {
+            if let Some(path) = remove_unit(name)? {
+                done.push(format!("removed {}", path.display()));
+            }
         }
     }
     // No crontab program (no cron here) means nothing of ours is in it; any other
@@ -222,14 +240,14 @@ pub fn remove() -> Result<String, String> {
         Err(e) if e.starts_with("cannot run crontab") => String::new(),
         Err(e) => return Err(e),
     };
-    if table.lines().any(|l| l.trim_end().ends_with(CRON_MARK)) {
+    if table.lines().any(ours) {
         crontab_write(&strip_cron(&table))?;
         done.push("removed the crontab lines".into());
     }
     Ok(if done.is_empty() {
         "Nothing was installed.".into()
     } else {
-        format!("The service is removed ({}). A daemon that is running now stops at its next restart or with `pkill -f 'claude-sync-cli daemon'`.", done.join(", "))
+        format!("The service is removed ({}). A daemon that is running now stops at its next restart or with `pkill -f 'agent-sync-cli daemon'`.", done.join(", "))
     })
 }
 
@@ -237,7 +255,7 @@ pub fn remove() -> Result<String, String> {
 pub fn status() -> Result<String, String> {
     let mut lines = Vec::new();
     if systemd_running() {
-        let path = unit_path()?;
+        let path = unit_path(UNIT)?;
         if path.exists() {
             let active = run("systemctl", &["--user", "is-active", UNIT])
                 .unwrap_or_else(|_| "inactive\n".into());
@@ -253,7 +271,7 @@ pub fn status() -> Result<String, String> {
     let n = crontab_read()
         .unwrap_or_default()
         .lines()
-        .filter(|l| l.trim_end().ends_with(CRON_MARK))
+        .filter(|l| ours(l))
         .count();
     if n > 0 {
         lines.push(format!("crontab: {n} lines"));
@@ -289,8 +307,8 @@ mod tests {
 
     #[test]
     fn the_unit_runs_the_daemon_and_restarts_it() {
-        let t = unit_text(Path::new("/home/me/.local/bin/claude-sync-cli"));
-        assert!(t.contains("ExecStart=\"/home/me/.local/bin/claude-sync-cli\" daemon\n"));
+        let t = unit_text(Path::new("/home/me/.local/bin/agent-sync-cli"));
+        assert!(t.contains("ExecStart=\"/home/me/.local/bin/agent-sync-cli\" daemon\n"));
         assert!(t.contains("Restart=on-failure"));
         assert!(t.contains("WantedBy=default.target"));
         assert!(t.starts_with("[Unit]\n"));
@@ -304,12 +322,12 @@ mod tests {
 
     #[test]
     fn cron_gets_a_boot_line_and_a_five_minute_line() {
-        let lines = cron_lines(Path::new("/home/me/bin/claude-sync-cli"));
+        let lines = cron_lines(Path::new("/home/me/bin/agent-sync-cli"));
         assert_eq!(
             lines,
             vec![
-                "@reboot '/home/me/bin/claude-sync-cli' daemon >/dev/null 2>&1 # claude-sync",
-                "*/5 * * * * '/home/me/bin/claude-sync-cli' daemon >/dev/null 2>&1 # claude-sync",
+                "@reboot '/home/me/bin/agent-sync-cli' daemon >/dev/null 2>&1 # agent-sync",
+                "*/5 * * * * '/home/me/bin/agent-sync-cli' daemon >/dev/null 2>&1 # agent-sync",
             ]
         );
         assert!(cron_lines(Path::new("/it's/cli"))[0].contains(r"'/it'\''s/cli'"));
@@ -317,14 +335,14 @@ mod tests {
 
     #[test]
     fn merging_keeps_other_lines_and_never_doubles_ours() {
-        let exe = Path::new("/x/claude-sync-cli");
+        let exe = Path::new("/x/agent-sync-cli");
         let mine = "0 3 * * * backup.sh\n";
         let once = merge_cron(mine, exe);
         assert!(once.starts_with(mine));
         assert_eq!(once.lines().count(), 3);
-        let twice = merge_cron(&once, Path::new("/y/claude-sync-cli"));
+        let twice = merge_cron(&once, Path::new("/y/agent-sync-cli"));
         assert_eq!(twice.lines().count(), 3);
-        assert!(twice.contains("'/y/claude-sync-cli'") && !twice.contains("'/x/"));
+        assert!(twice.contains("'/y/agent-sync-cli'") && !twice.contains("'/x/"));
         assert_eq!(strip_cron(&twice), mine);
         assert_eq!(strip_cron(""), "");
     }

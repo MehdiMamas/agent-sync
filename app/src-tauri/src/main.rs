@@ -3,9 +3,9 @@
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)
 )]
-//! claude-sync desktop shell (v2-Plan step 7): tray, one window, one instance. Every command
-//! word is answered by `claude-sync-cli` before Tauri starts; the app itself only draws what the
-//! actor (`claude-sync-actions`) publishes and sends it the commands it is given.
+//! agent-sync desktop shell (v2-Plan step 7): tray, one window, one instance. Every command
+//! word is answered by `agent-sync-cli` before Tauri starts; the app itself only draws what the
+//! actor (`agent-sync-actions`) publishes and sends it the commands it is given.
 mod capture;
 #[cfg(target_os = "macos")]
 mod mac_notify;
@@ -16,9 +16,9 @@ mod window;
 /// The window route a clicked notification opens.
 const ROUTE: &str = "notifications";
 
-use claude_sync_actions::{Command, Event, Handle, Secrets, Snapshot};
-use claude_sync_cli::daemon::{single_instance, Instance};
-use claude_sync_cli::Ctx;
+use agent_sync_actions::{Command, Event, Handle, Secrets, Snapshot};
+use agent_sync_cli::daemon::{single_instance, Instance};
+use agent_sync_cli::Ctx;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
@@ -31,24 +31,24 @@ const REFRESH: &str = "--refresh";
 
 fn ctx() -> Ctx {
     Ctx {
-        name: "claude-sync",
+        name: "agent-sync",
         remove_jobs: true,
         refresh: std::env::current_exe().ok(),
-        // the app's sign-in is in the keychain, for the window and for `claude-sync status` alike
-        secrets: Some(Secrets(Arc::new(claude_sync_github::secrets::Keychain))),
+        // the app's sign-in is in the keychain, for the window and for `agent-sync status` alike
+        secrets: Some(Secrets(Arc::new(agent_sync_github::secrets::Keychain))),
         ..Ctx::cli()
     }
 }
 
 /// The bundle identifier is the single-instance key (a socket, mutex or D-Bus name): one per
-/// state folder, so a dev build with its own `CLAUDE_SYNC_HOME` runs beside the installed app.
+/// state folder, so a dev build with its own `AGENT_SYNC_HOME` runs beside the installed app.
 fn context() -> tauri::Context {
     let mut c = tauri::generate_context!();
     if let Some(home) = std::env::home_dir() {
-        let state = claude_sync_fs::Home::from_env(&home).state;
-        c.config_mut().identifier = claude_sync_cli::daemon::instance_id(
+        let state = agent_sync_fs::Home::from_env(&home).state;
+        c.config_mut().identifier = agent_sync_cli::daemon::instance_id(
             &c.config().identifier,
-            &claude_sync_fs::disk::default_state(&home),
+            &agent_sync_fs::disk::default_state(&home),
             &state,
         );
     }
@@ -184,12 +184,13 @@ fn pump(app: AppHandle, h: Handle) {
     });
 }
 
-/// First run: start at login, except in debug builds or with `CLAUDE_SYNC_NO_AUTOSTART`
+/// First run: start at login, except in debug builds or with `AGENT_SYNC_NO_AUTOSTART`
 /// (Parity 72). The choice is saved, so it is made once.
 fn first_run_autostart(app: &AppHandle, h: &Handle) {
     if h.snapshot().start_at_login.is_some()
         || cfg!(debug_assertions)
-        || std::env::var_os("CLAUDE_SYNC_NO_AUTOSTART").is_some()
+        || agent_sync_fs::compat::env_var("AGENT_SYNC_NO_AUTOSTART", "CLAUDE_SYNC_NO_AUTOSTART")
+            .is_some()
     {
         return;
     }
@@ -200,35 +201,61 @@ fn first_run_autostart(app: &AppHandle, h: &Handle) {
     });
 }
 
-/// Debug builds only: `CLAUDE_SYNC_DEV_TOKEN` signs in with that token so the app can be tried
+/// v2.2.4 registered start-at-login as `claude-sync`. When it is on, register the new name
+/// first and only then remove the old one, so the login item is never lost. Runs at every
+/// start and changes nothing once the old entry is gone.
+fn migrate_login_item(app: &AppHandle, h: &Handle) {
+    if h.snapshot().start_at_login != Some(true) || cfg!(debug_assertions) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let mut b = auto_launch::AutoLaunchBuilder::new();
+    b.set_app_name("claude-sync")
+        .set_app_path(&exe.to_string_lossy())
+        .set_args(&[BACKGROUND]);
+    #[cfg(target_os = "macos")]
+    b.set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent);
+    let Ok(old) = b.build() else {
+        return;
+    };
+    if old.is_enabled().unwrap_or(false) && app.autolaunch().enable().is_ok() {
+        match old.disable() {
+            Ok(()) => tracing::info!("migrated: start at login now runs as agent-sync"),
+            Err(e) => tracing::warn!("cannot remove the old login item: {e}"),
+        }
+    }
+}
+
+/// Debug builds only: `AGENT_SYNC_DEV_TOKEN` signs in with that token so the app can be tried
 /// without an OAuth App; a token GitHub refuses is logged and ignored (as v1). The sign-in is
-/// kept in memory (`claude_sync_cli::token::dev_token` makes the core's store a memory one), never
+/// kept in memory (`agent_sync_cli::token::dev_token` makes the core's store a memory one), never
 /// in the keychain.
 #[cfg(debug_assertions)]
 fn dev_token_sign_in(h: &Handle) {
-    let Some(t) = std::env::var("CLAUDE_SYNC_DEV_TOKEN")
-        .ok()
-        .map(|t| t.trim().to_string())
+    let Some(t) = agent_sync_fs::compat::env_var("AGENT_SYNC_DEV_TOKEN", "CLAUDE_SYNC_DEV_TOKEN")
+        .map(|t| t.to_string_lossy().trim().to_string())
         .filter(|t| !t.is_empty() && h.snapshot().login.is_none())
     else {
         return;
     };
     let h = h.clone();
     tauri::async_runtime::spawn(async move {
-        let tokens = claude_sync_github::Tokens::plain(&t);
+        let tokens = agent_sync_github::Tokens::plain(&t);
         match h
-            .send(Command::SignInDone(claude_sync_actions::Outcome::Tokens(
+            .send(Command::SignInDone(agent_sync_actions::Outcome::Tokens(
                 tokens,
             )))
             .await
         {
-            Ok(_) => tracing::info!("signed in with CLAUDE_SYNC_DEV_TOKEN"),
-            Err(e) => tracing::warn!("CLAUDE_SYNC_DEV_TOKEN was not accepted: {}", e.0),
+            Ok(_) => tracing::info!("signed in with AGENT_SYNC_DEV_TOKEN"),
+            Err(e) => tracing::warn!("AGENT_SYNC_DEV_TOKEN was not accepted: {}", e.0),
         }
     });
 }
 
-/// macOS and Linux release builds: `~/.local/bin/claude-sync` points at this binary, only when
+/// macOS and Linux release builds: `~/.local/bin/agent-sync` points at this binary, only when
 /// that folder exists and the name is free (Parity 65).
 #[cfg(unix)]
 fn link_cli() {
@@ -239,7 +266,12 @@ fn link_cli() {
         return;
     };
     let dir = home.join(".local/bin");
-    let link = dir.join("claude-sync");
+    // v2.2.4 linked `claude-sync`; that link goes (only a link to a program of that name).
+    let old = dir.join("claude-sync");
+    if std::fs::read_link(&old).is_ok_and(|t| t.file_name().is_some_and(|n| n == "claude-sync")) {
+        let _ = std::fs::remove_file(&old);
+    }
+    let link = dir.join("agent-sync");
     if dir.is_dir() && std::fs::symlink_metadata(&link).is_err() {
         let _ = std::os::unix::fs::symlink(exe, link);
     }
@@ -254,10 +286,17 @@ struct Owner(Mutex<Option<Instance>>);
 
 fn start(app: &AppHandle, background: bool) -> Result<(), String> {
     let ctx = ctx();
+    // The sign-in moves from the keychain service `claude-sync` to `agent-sync`; a keychain that
+    // cannot be read now is tried again at the next start.
+    match agent_sync_github::secrets::migrate_keychain() {
+        Ok(true) => tracing::info!("migrated: the sign-in moved to the agent-sync keychain item"),
+        Ok(false) => {}
+        Err(e) => tracing::warn!("keychain migration skipped: {e}"),
+    }
     let home = std::env::home_dir().ok_or("cannot find the home directory")?;
-    let state = claude_sync_fs::Home::from_env(&home).state;
-    let env = claude_sync_cli::env(&ctx)?;
-    let h = tauri::async_runtime::block_on(claude_sync_actions::spawn(env, Duration::from_secs(1)))
+    let state = agent_sync_fs::Home::from_env(&home).state;
+    let env = agent_sync_cli::env(&ctx)?;
+    let h = tauri::async_runtime::block_on(agent_sync_actions::spawn(env, Duration::from_secs(1)))
         .map_err(|e| e.0)?;
     // The hand-over from a v1 daemon ran when the core opened; a live v2 daemon that holds the
     // lock keeps it and the app goes on without (sync.lock keeps passes apart).
@@ -272,6 +311,7 @@ fn start(app: &AppHandle, background: bool) -> Result<(), String> {
     }
     app.manage(h.clone());
     first_run_autostart(app, &h);
+    migrate_login_item(app, &h);
     #[cfg(debug_assertions)]
     dev_token_sign_in(&h);
     link_cli();
@@ -291,11 +331,16 @@ fn start(app: &AppHandle, background: bool) -> Result<(), String> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if !is_app_launch(&args[1..]) {
-        std::process::exit(claude_sync_cli::run_status(args, &ctx()) as i32);
+        std::process::exit(agent_sync_cli::run_status(args, &ctx()) as i32);
     }
     let background = args.iter().any(|a| a == BACKGROUND);
+    // before anything opens the state folder: the rename from claude-sync moves it
+    let moved = agent_sync_cli::migrate_files(None);
     let log = std::env::home_dir()
-        .and_then(|h| claude_sync_fs::logging::init(&claude_sync_fs::Home::from_env(&h).state));
+        .and_then(|h| agent_sync_fs::logging::init(&agent_sync_fs::Home::from_env(&h).state));
+    for line in &moved {
+        tracing::info!("migrated: {line}");
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // `--refresh`: another program changed the state; reload the screens, open nothing.
@@ -333,7 +378,7 @@ fn main() {
     let app = match app {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("claude-sync: {e}");
+            eprintln!("agent-sync: {e}");
             std::process::exit(1);
         }
     };

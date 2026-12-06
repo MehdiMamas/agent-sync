@@ -29,7 +29,7 @@ fn refresh_with(exe: &Path, running: impl Fn(&Path) -> bool) -> bool {
     if !running(exe) {
         return false;
     }
-    let mut cmd = claude_sync_fs::command(exe);
+    let mut cmd = agent_sync_fs::command(exe);
     cmd.arg("--refresh");
     cmd.spawn().is_ok()
 }
@@ -76,9 +76,9 @@ mod tests {
     #[test]
     fn only_a_bare_launch_is_the_app() {
         let v = |a: &[&str]| a.iter().map(Into::into).collect::<Vec<_>>();
-        assert!(is_app_args(&v(&["claude-sync"])));
-        assert!(is_app_args(&v(&["claude-sync", "--background"])));
-        assert!(!is_app_args(&v(&["claude-sync", "personal", "enable"])));
-        assert!(!is_app_args(&v(&["claude-sync", "run-job", "a/b", "x"])));
+        assert!(is_app_args(&v(&["agent-sync"])));
+        assert!(is_app_args(&v(&["agent-sync", "--background"])));
+        assert!(!is_app_args(&v(&["agent-sync", "personal", "enable"])));
+        assert!(!is_app_args(&v(&["agent-sync", "run-job", "a/b", "x"])));
     }
 }

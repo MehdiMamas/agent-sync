@@ -1,12 +1,12 @@
 //! Exit codes (0 done, 1 failed, 2 wrong usage) and the `status --json` keys, on a temp home.
-use claude_sync_cli::{command_names, run_status, Ctx};
+use agent_sync_cli::{command_names, run_status, Ctx};
 
 fn go(home: &std::path::Path, args: &[&str]) -> u8 {
     let ctx = Ctx {
         home: Some(home.to_path_buf()),
         ..Ctx::cli()
     };
-    let mut v = vec!["claude-sync-cli".to_string()];
+    let mut v = vec!["agent-sync-cli".to_string()];
     v.extend(args.iter().map(|s| s.to_string()));
     run_status(v, &ctx)
 }
@@ -41,15 +41,15 @@ fn exit_codes() {
     ] {
         assert_eq!(go(p, &args), code, "{args:?}");
     }
-    // `sync` is one of the commands that write the log file (v1 names, `claude-sync.<day>.log`).
-    let logs: Vec<_> = std::fs::read_dir(p.join(".claude-sync/logs"))
+    // `sync` is one of the commands that write the log file (v1 names, `agent-sync.<day>.log`).
+    let logs: Vec<_> = std::fs::read_dir(p.join(".agent-sync/app/logs"))
         .unwrap()
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     assert!(
         logs.iter()
-            .any(|n| n.starts_with("claude-sync.") && n.ends_with(".log")),
+            .any(|n| n.starts_with("agent-sync.") && n.ends_with(".log")),
         "{logs:?}"
     );
 }
@@ -69,7 +69,7 @@ fn every_agents_md_command_is_in_the_tree() {
 #[test]
 fn a_v1_daemon_that_holds_the_lock_makes_every_command_exit_1_and_nothing_is_imported() {
     let h = tempfile::tempdir().unwrap();
-    let state = h.path().join(".claude-sync");
+    let state = h.path().join(".agent-sync/app");
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join("app.json"), "{}").unwrap();
     let lock = std::fs::File::create(state.join("daemon.lock")).unwrap();
@@ -85,7 +85,7 @@ fn a_v1_daemon_that_holds_the_lock_makes_every_command_exit_1_and_nothing_is_imp
 
 #[test]
 fn the_stuck_daemon_message_names_the_pid_and_the_stop_command() {
-    let m = claude_sync_cli::v1_daemon_message(4242);
+    let m = agent_sync_cli::v1_daemon_message(4242);
     assert!(
         m.contains("4242") && m.contains("did not stop in 30 s"),
         "{m}"

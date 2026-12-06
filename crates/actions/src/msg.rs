@@ -23,7 +23,7 @@ pub fn public_repo(repo: &str) -> String {
     format!("repo {repo} is public; Agent Sync only uses private repos")
 }
 pub fn not_a_group(id: &str) -> String {
-    format!("{id} is not an Agent Sync group (no claude-sync.json)")
+    format!("{id} is not an Agent Sync group (no agent-sync.json)")
 }
 pub fn host_only(host: &str, group: &str) -> String {
     format!("Only {host} can change {group}. Your change stays on this machine; ask {host}, or propose it as a pull request.")

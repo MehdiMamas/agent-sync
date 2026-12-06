@@ -1,12 +1,14 @@
-//! Where the sign-in lives. The keychain (service `claude-sync`): account `@current` holds the
+//! Where the sign-in lives. The keychain (service `agent-sync`): account `@current` holds the
 //! login (`@` cannot occur in a GitHub login), account `<login>` holds that login's tokens as
 //! the bare access token (the 0.1.1 layout) or as JSON; both load (v2-Cutover). The headless
-//! CLI keeps `{login, tokens}` in `~/.claude-sync/token`, mode 0600. Nothing here logs a token.
+//! CLI keeps `{login, tokens}` in `~/.agent-sync/token`, mode 0600. Nothing here logs a token.
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub const SERVICE: &str = "claude-sync";
+pub const SERVICE: &str = "agent-sync";
+/// The keychain service of v2.2.4; `migrate` copies its sign-in to `SERVICE` once.
+pub const OLD_SERVICE: &str = "claude-sync";
 const CURRENT: &str = "@current";
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,39 +97,103 @@ pub fn delete(store: &impl SecretStore) -> Result<()> {
     store.delete(CURRENT)
 }
 
+/// Move the sign-in from the old store to the new one when the new one has none: write, read
+/// back, and only then delete the old items. Any failure returns an error with the old items
+/// untouched, so the next start tries again. `Ok(true)`: moved.
+pub fn migrate(new: &impl SecretStore, old: &impl SecretStore) -> Result<bool> {
+    if new.get(CURRENT)?.is_some() {
+        return Ok(false);
+    }
+    let Some(login) = old.get(CURRENT)? else {
+        return Ok(false);
+    };
+    let Some(secret) = old.get(&login)? else {
+        return Ok(false);
+    };
+    new.set(&login, &secret)?;
+    new.set(CURRENT, &login)?;
+    let copied = new.get(&login)?.as_deref() == Some(secret.as_str())
+        && new.get(CURRENT)?.as_deref() == Some(login.as_str());
+    if !copied {
+        return Err(Error::Invalid(
+            "keychain: the copy does not read back; the old sign-in stays".into(),
+        ));
+    }
+    old.delete(&login)?;
+    old.delete(CURRENT)?;
+    Ok(true)
+}
+
 #[cfg(feature = "keychain")]
 pub struct Keychain;
 
+/// The v2.2.4 service, only for `migrate_keychain`.
 #[cfg(feature = "keychain")]
-impl Keychain {
-    fn entry(account: &str) -> Result<keyring::Entry> {
-        keyring::Entry::new(SERVICE, account).map_err(|e| Error::Invalid(format!("keychain: {e}")))
+struct OldKeychain;
+
+#[cfg(feature = "keychain")]
+fn entry(service: &str, account: &str) -> Result<keyring::Entry> {
+    keyring::Entry::new(service, account).map_err(|e| Error::Invalid(format!("keychain: {e}")))
+}
+
+#[cfg(feature = "keychain")]
+fn kc_get(service: &str, account: &str) -> Result<Option<String>> {
+    match entry(service, account)?.get_password() {
+        Ok(s) => Ok(Some(s)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(Error::Invalid(format!("keychain: {e}"))),
     }
+}
+
+#[cfg(feature = "keychain")]
+fn kc_set(service: &str, account: &str, secret: &str) -> Result<()> {
+    entry(service, account)?
+        .set_password(secret)
+        .map_err(|e| Error::Invalid(format!("keychain: {e}")))
+}
+
+#[cfg(feature = "keychain")]
+fn kc_delete(service: &str, account: &str) -> Result<()> {
+    match entry(service, account)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(Error::Invalid(format!("keychain: {e}"))),
+    }
+}
+
+#[cfg(feature = "keychain")]
+impl SecretStore for OldKeychain {
+    fn get(&self, account: &str) -> Result<Option<String>> {
+        kc_get(OLD_SERVICE, account)
+    }
+    fn set(&self, account: &str, secret: &str) -> Result<()> {
+        kc_set(OLD_SERVICE, account, secret)
+    }
+    fn delete(&self, account: &str) -> Result<()> {
+        kc_delete(OLD_SERVICE, account)
+    }
+}
+
+/// First run after the rename: the sign-in under the old keychain service moves to `SERVICE`.
+/// A keychain that cannot be read (no login session) leaves everything as it is for the next run.
+#[cfg(feature = "keychain")]
+pub fn migrate_keychain() -> Result<bool> {
+    migrate(&Keychain, &OldKeychain)
 }
 
 #[cfg(feature = "keychain")]
 impl SecretStore for Keychain {
     fn get(&self, account: &str) -> Result<Option<String>> {
-        match Self::entry(account)?.get_password() {
-            Ok(s) => Ok(Some(s)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(Error::Invalid(format!("keychain: {e}"))),
-        }
+        kc_get(SERVICE, account)
     }
     fn set(&self, account: &str, secret: &str) -> Result<()> {
-        Self::entry(account)?
-            .set_password(secret)
-            .map_err(|e| Error::Invalid(format!("keychain: {e}")))
+        kc_set(SERVICE, account, secret)
     }
     fn delete(&self, account: &str) -> Result<()> {
-        match Self::entry(account)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(Error::Invalid(format!("keychain: {e}"))),
-        }
+        kc_delete(SERVICE, account)
     }
 }
 
-/// The CLI's file (`~/.claude-sync/token`), the same JSON as v1.
+/// The CLI's file (`~/.agent-sync/token`), the same JSON as v1.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Saved {
     pub login: String,
@@ -205,6 +271,58 @@ mod tests {
             self.0.borrow_mut().remove(a);
             Ok(())
         }
+    }
+
+    /// A store whose reads fail, like a keychain with no login session.
+    struct Locked;
+    impl SecretStore for Locked {
+        fn get(&self, _: &str) -> Result<Option<String>> {
+            Err(Error::Invalid("keychain: locked".into()))
+        }
+        fn set(&self, _: &str, _: &str) -> Result<()> {
+            Err(Error::Invalid("keychain: locked".into()))
+        }
+        fn delete(&self, _: &str) -> Result<()> {
+            Err(Error::Invalid("keychain: locked".into()))
+        }
+    }
+
+    #[test]
+    fn the_old_keychain_item_is_copied_read_back_and_only_then_deleted() {
+        let (new, old) = (Mem::default(), Mem::default());
+        old.set(CURRENT, "octo").unwrap();
+        old.set("octo", r#"{"access_token":"a","refresh_token":"r"}"#)
+            .unwrap();
+        assert!(migrate(&new, &old).unwrap());
+        let (login, t) = load(&new).unwrap().unwrap();
+        assert_eq!(
+            (login.as_str(), t.refresh_token.as_deref()),
+            ("octo", Some("r"))
+        );
+        assert!(old.get(CURRENT).unwrap().is_none() && old.get("octo").unwrap().is_none());
+        // a second run changes nothing
+        assert!(!migrate(&new, &old).unwrap());
+        assert!(load(&new).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_new_item_wins_and_the_old_one_is_left_alone() {
+        let (new, old) = (Mem::default(), Mem::default());
+        save(&new, "new", &Tokens::plain("n")).unwrap();
+        save(&old, "old", &Tokens::plain("o")).unwrap();
+        assert!(!migrate(&new, &old).unwrap());
+        assert_eq!(load(&new).unwrap().unwrap().0, "new");
+        assert_eq!(load(&old).unwrap().unwrap().0, "old");
+    }
+
+    #[test]
+    fn a_failed_read_or_write_never_deletes_the_old_item() {
+        let old = Mem::default();
+        save(&old, "octo", &Tokens::plain("t")).unwrap();
+        assert!(migrate(&Locked, &old).is_err());
+        assert!(load(&old).unwrap().is_some(), "old item kept");
+        // reading the old store fails: nothing happens either
+        assert!(migrate(&Mem::default(), &Locked).is_err());
     }
 
     #[test]

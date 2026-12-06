@@ -1,4 +1,4 @@
-//! Personal repo files: `claude-sync-personal.json`, `devices.json`, and
+//! Personal repo files: `agent-sync-personal.json`, `devices.json`, and
 //! `state/claude-sync/choices.json`.
 use super::{Doc, FormatError};
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,14 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const REPO: &str = "agent-sync-personal";
 /// The name before the rename to Agent Sync; an existing repo keeps working under it.
 pub const OLD_REPO: &str = "claude-sync-personal";
-pub const FILE: &str = "claude-sync-personal.json";
+pub const FILE: &str = "agent-sync-personal.json";
+/// What v2.2.4 wrote: a repo that has it (and no new file) is still a personal repo.
+pub const OLD_FILE: &str = "claude-sync-personal.json";
+
+/// The marker among a repo's files: the new name, else the old one.
+pub fn find<V>(files: &BTreeMap<String, V>) -> Option<&V> {
+    files.get(FILE).or_else(|| files.get(OLD_FILE))
+}
 pub const DEVICES: &str = "devices.json";
 pub const FORMAT: u32 = 1;
 /// Larger files stay on their device.

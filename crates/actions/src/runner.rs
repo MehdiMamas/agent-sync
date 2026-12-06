@@ -13,8 +13,8 @@
 //! tray are not touched. A missing tool or sign-in keeps the old delivery; failures retry with
 //! backoff (1 h doubling to 24 h). Every slow check runs on a thread, never on the sync path.
 use crate::core::Core;
-use claude_sync_engine::traits::Store;
-use claude_sync_fs::command;
+use agent_sync_engine::traits::Store;
+use agent_sync_fs::command;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

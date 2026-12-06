@@ -1,5 +1,5 @@
 //! Plan guards: every push is secret-scanned; line-end differences alone are no conflict.
-use claude_sync_engine::plan::{plan, FileSet, Opts, Scope};
+use agent_sync_engine::plan::{plan, FileSet, Opts, Scope};
 use std::collections::BTreeSet;
 
 const P: &str = "memory/home/MEMORY.md";

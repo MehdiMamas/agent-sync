@@ -1,7 +1,7 @@
 //! `update`: download this program's archive from the release `latest.json` names, check its
 //! SHA-256 against the `.sha256` file and its minisign signature (`.sig`, the updater key the
 //! app also trusts), then swap the running binary.
-use claude_sync_github::Client;
+use agent_sync_github::Client;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -23,7 +23,7 @@ pub fn asset_name(triple: &str) -> String {
     } else {
         "tar.gz"
     };
-    format!("claude-sync-cli-{triple}.{ext}")
+    format!("agent-sync-cli-{triple}.{ext}")
 }
 
 /// `sha256sum` output (`<hex>  <name>`) or a bare hash, against `bytes`.
@@ -108,7 +108,7 @@ fn workdir(exe: &Path) -> Result<PathBuf, String> {
     let dir = exe
         .parent()
         .ok_or("cannot find the folder of this program")?
-        .join(format!(".claude-sync-update-{}", std::process::id()));
+        .join(format!(".agent-sync-update-{}", std::process::id()));
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("cannot write next to {}: {e}", exe.display()))?;
     Ok(dir)
@@ -118,44 +118,63 @@ fn replace(archive: &[u8], name: &str, work: &Path, exe: &Path) -> Result<(), St
     let file = work.join(name);
     std::fs::write(&file, archive).map_err(|e| e.to_string())?;
     // `tar` reads .tar.gz everywhere and .zip on Windows (bsdtar), as v1 relied on.
-    let mut cmd = claude_sync_fs::command("tar");
+    let mut cmd = agent_sync_fs::command("tar");
     cmd.arg("-xf").arg(&file).arg("-C").arg(work);
     let status = cmd.status().map_err(|e| format!("cannot run tar: {e}"))?;
     if !status.success() {
         return Err("tar could not open the archive; nothing was changed".into());
     }
     let bin = if cfg!(windows) {
-        "claude-sync-cli.exe"
+        "agent-sync-cli.exe"
     } else {
-        "claude-sync-cli"
+        "agent-sync-cli"
     };
     let new = work.join(bin);
     if !new.is_file() {
         return Err(format!("the archive has no {bin}; nothing was changed"));
     }
-    // Rename over the running program: fine on Unix; Windows needs the old one moved aside.
+    // A copy still named `claude-sync-cli` (v2.2.4, or an update through the old asset name) gets
+    // the new program under both names, so a service or cron line that runs the old name keeps
+    // working. The new name goes first: if it fails, the running program is untouched.
+    let own = exe.with_file_name(bin);
+    if own != exe {
+        put_binary(&new, &own)?;
+    }
+    put_binary(&new, exe)
+}
+
+/// A copy of `new` in place of `dest`, through a staged file in the same folder. Windows cannot
+/// overwrite a running program: the old file is moved aside (`.old`) first and put back on failure.
+fn put_binary(new: &Path, dest: &Path) -> Result<(), String> {
+    let staged = dest.with_extension("new");
+    std::fs::copy(new, &staged).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
     #[cfg(windows)]
     {
-        let old = exe.with_extension("old");
+        let old = dest.with_extension("old");
         let _ = std::fs::remove_file(&old);
-        std::fs::rename(exe, &old).map_err(|e| e.to_string())?;
-        if let Err(e) = std::fs::rename(&new, exe) {
-            let _ = std::fs::rename(&old, exe);
+        let moved = dest.exists();
+        if moved {
+            std::fs::rename(dest, &old).map_err(|e| e.to_string())?;
+        }
+        if let Err(e) = std::fs::rename(&staged, dest) {
+            if moved {
+                let _ = std::fs::rename(&old, dest);
+            }
+            let _ = std::fs::remove_file(&staged);
             return Err(e.to_string());
         }
     }
     #[cfg(not(windows))]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let staged = exe.with_extension("new");
-        std::fs::copy(&new, &staged).map_err(|e| e.to_string())?;
-        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| e.to_string())?;
-        std::fs::rename(&staged, exe).map_err(|e| {
-            let _ = std::fs::remove_file(&staged);
-            format!("cannot replace {}: {e}", exe.display())
-        })?;
-    }
+    std::fs::rename(&staged, dest).map_err(|e| {
+        let _ = std::fs::remove_file(&staged);
+        format!("cannot replace {}: {e}", dest.display())
+    })?;
     Ok(())
 }
 
@@ -167,11 +186,11 @@ mod tests {
     fn archives_are_named_by_target() {
         assert_eq!(
             asset_name("aarch64-unknown-linux-gnu"),
-            "claude-sync-cli-aarch64-unknown-linux-gnu.tar.gz"
+            "agent-sync-cli-aarch64-unknown-linux-gnu.tar.gz"
         );
         assert_eq!(
             asset_name("x86_64-pc-windows-msvc"),
-            "claude-sync-cli-x86_64-pc-windows-msvc.zip"
+            "agent-sync-cli-x86_64-pc-windows-msvc.zip"
         );
     }
 
@@ -187,26 +206,26 @@ mod tests {
     }
 
     #[cfg(unix)]
-    use claude_sync_github::Config;
+    use agent_sync_github::Config;
     #[cfg(unix)]
     use wiremock::matchers::{method, path};
     #[cfg(unix)]
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// A `.tar.gz` holding a `claude-sync-cli` file with `body`, made with the system `tar`.
+    /// A `.tar.gz` holding a `agent-sync-cli` file with `body`, made with the system `tar`.
     #[cfg(unix)]
     fn archive(dir: &Path, body: &str) -> Vec<u8> {
         let src = dir.join("src");
         std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("claude-sync-cli"), body).unwrap();
+        std::fs::write(src.join("agent-sync-cli"), body).unwrap();
         let out = dir.join("a.tar.gz");
-        let mut tar = claude_sync_fs::command("tar");
+        let mut tar = agent_sync_fs::command("tar");
         let st = tar
             .arg("-czf")
             .arg(&out)
             .arg("-C")
             .arg(&src)
-            .arg("claude-sync-cli")
+            .arg("agent-sync-cli")
             .status()
             .unwrap();
         assert!(st.success());
@@ -216,7 +235,7 @@ mod tests {
     #[cfg(unix)]
     async fn serve(bytes: Vec<u8>, listed: String, sig: Option<String>) -> (MockServer, Config) {
         let server = MockServer::start().await;
-        let name = "claude-sync-cli-test.tar.gz";
+        let name = "agent-sync-cli-test.tar.gz";
         let files = [
             (String::new(), Some(bytes)),
             (".sha256".into(), Some(listed.into_bytes())),
@@ -268,7 +287,7 @@ mod tests {
             install(
                 &Client::new(cfg).unwrap(),
                 "9.9.9",
-                "claude-sync-cli-test.tar.gz",
+                "agent-sync-cli-test.tar.gz",
                 &exe,
                 &pubkey,
             )
@@ -282,9 +301,9 @@ mod tests {
     async fn a_good_signature_installs_and_a_wrong_hash_changes_nothing() {
         let d = tempfile::tempdir().unwrap();
         let bytes = archive(d.path(), "NEW");
-        let exe = d.path().join("claude-sync-cli");
+        let exe = d.path().join("agent-sync-cli");
         std::fs::write(&exe, "OLD").unwrap();
-        let name = "claude-sync-cli-test.tar.gz";
+        let name = "agent-sync-cli-test.tar.gz";
         let (pubkey, sign) = key();
 
         let (_s, cfg) = serve(
@@ -309,7 +328,30 @@ mod tests {
         assert!(left.iter().all(|e| !e
             .file_name()
             .to_string_lossy()
-            .starts_with(".claude-sync-update")));
+            .starts_with(".agent-sync-update")));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_old_named_program_is_updated_in_place_and_the_new_name_appears_beside_it() {
+        let d = tempfile::tempdir().unwrap();
+        let bytes = archive(d.path(), "NEW");
+        let exe = d.path().join("claude-sync-cli");
+        std::fs::write(&exe, "OLD").unwrap();
+        let name = "agent-sync-cli-test.tar.gz";
+        let (pubkey, sign) = key();
+        let (_s, cfg) = serve(
+            bytes.clone(),
+            format!("{}  {name}\n", hash(&bytes)),
+            Some(sign(&bytes)),
+        )
+        .await;
+        run(cfg, exe.clone(), pubkey).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "NEW");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("agent-sync-cli")).unwrap(),
+            "NEW"
+        );
     }
 
     #[cfg(unix)]
@@ -318,9 +360,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let good = archive(d.path(), "NEW");
         let evil = archive(&d.path().join("evil"), "EVIL");
-        let exe = d.path().join("claude-sync-cli");
+        let exe = d.path().join("agent-sync-cli");
         std::fs::write(&exe, "OLD").unwrap();
-        let name = "claude-sync-cli-test.tar.gz";
+        let name = "agent-sync-cli-test.tar.gz";
         let (pubkey, sign) = key();
         let (_, other_sign) = key();
         // the checksum file matches what is served, so only the signature can stop these

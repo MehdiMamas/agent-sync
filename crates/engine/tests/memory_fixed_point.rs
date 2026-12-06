@@ -1,6 +1,6 @@
 //! Two devices that merge `memory/<key>/MEMORY.md` must settle: after a few passes nobody pushes,
 //! whatever blank lines or line ends each side holds (a v1 field bug: a push every minute).
-use claude_sync_engine::plan::{plan, FileSet, Opts, Scope};
+use agent_sync_engine::plan::{plan, FileSet, Opts, Scope};
 use std::collections::BTreeSet;
 
 const P: &str = "memory/home/MEMORY.md";
@@ -132,7 +132,7 @@ proptest! {
 
 #[test]
 fn one_devices_output_fed_to_the_other_comes_back_unchanged() {
-    use claude_sync_engine::merge::merge_lines;
+    use agent_sync_engine::merge::merge_lines;
     let a = "# Memory\n- one\n- two\n\n\n# Projects\n- p\n"; // a blank line before the heading
     let b = "# Memory\n- one\n- two\n- three\n\n# Projects\n- p\n";
     let lf = |s: &str| s.replace("\r\n", "\n");

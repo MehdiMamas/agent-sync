@@ -79,13 +79,13 @@ function Daemon({
   return (
     <Card>
       <Banner kind="warn">
-        An old claude-sync-cli {i.version} daemon (process {i.pid}) is still running. It was asked
-        to stop and did not within 30 seconds, so nothing was imported or changed yet.
+        An old agent-sync-cli {i.version} daemon (process {i.pid}) is still running. It was asked to
+        stop and did not within 30 seconds, so nothing was imported or changed yet.
       </Banner>
       <h1>Finish the switch to v2</h1>
       <p className="sub">Stop it, then try again. Your v1 files are untouched.</p>
       <p className="sub">
-        Linux with the service: <Mono>systemctl --user restart claude-sync</Mono>
+        Linux with the service: <Mono>systemctl --user restart agent-sync</Mono>
         <br />
         Linux without systemd, and macOS (cron): <Mono>{`kill ${i.pid}`}</Mono>
         <br />
@@ -207,7 +207,7 @@ function SignInBody(p: Props) {
             <Banner kind="warn">
               Could not read {skipped.files.length} of {skipped.total} old v1 files (
               {skipped.files.join(", ")}). {skipped.files.length === 1 ? "It was" : "They were"}{" "}
-              skipped and kept in ~/.claude-sync/backup/; nothing was deleted.
+              skipped and kept in ~/.agent-sync/app/backup/; nothing was deleted.
             </Banner>
           )}
           {s.kind === "failed" && <Banner kind="err">{s.message}</Banner>}

@@ -141,7 +141,7 @@ impl Client {
         let http = Http::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(60))
-            .user_agent("claude-sync")
+            .user_agent("agent-sync")
             .build()
             .map_err(|e| Error::Network(e.without_url().to_string()))?;
         Ok(Client(Arc::new(Inner {

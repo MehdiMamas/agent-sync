@@ -19,7 +19,7 @@
   "proposalMode": true,
   "host": "alice",
   "topics": [
-    "claude-sync-group"
+    "agent-sync-group"
   ],
   "futureKey": {
     "a": [

@@ -12,24 +12,28 @@ export function isRulesRemote(url: string): boolean {
   return /github\.com[:/]MehdiMamas\/(claude|agent)-sync(-data)?(\.git)?\/?\s*$/i.test(url.trim())
 }
 
-// The rules-repo checkout path when <home>/Projects/claude-sync-data exists with a rules origin, else undefined (the guard then does not apply).
+// The rules-repo checkout path when <home>/Projects/agent-sync-data exists with a rules origin, else undefined (the guard then does not apply).
 export async function rulesCheckoutPresent(
   home: string,
   exists: (p: string) => boolean | Promise<boolean>,
   originOf: (p: string) => string | undefined | Promise<string | undefined>,
 ): Promise<string | undefined> {
-  const path = `${slash(home).replace(/\/$/, '')}/Projects/claude-sync-data`
-  if (!(await exists(path))) return undefined
-  const origin = await originOf(path)
+  // the folder keeps the name it was cloned under, so both the new and the old name count
+  for (const name of ['agent-sync-data', 'claude-sync-data']) {
+    const path = `${slash(home).replace(/\/$/, '')}/Projects/${name}`
+    if (!(await exists(path))) continue
+    const origin = await originOf(path)
+    if (origin !== undefined && isRulesRemote(origin)) return path
+  }
 
-  return origin !== undefined && isRulesRemote(origin) ? path : undefined
+  return undefined
 }
 
 function isRuleFile(path: string, home: string): boolean {
   const p = slash(path).replace(/^~(?=\/|$)/, slash(home))
   const h = slash(home).replace(/\/$/, '')
   if (p === `${h}/.claude/CLAUDE.md`) return true
-  if (p.startsWith(`${h}/.claude-sync/`) && RULE_NAMES.test(p)) return true
+  if ((p.startsWith(`${h}/.agent-sync/`) || p.startsWith(`${h}/.claude-sync/`)) && RULE_NAMES.test(p)) return true
 
   return p.includes('claude-sync-personal') || p.includes('agent-sync-personal')
 }
@@ -93,7 +97,9 @@ const flagless = (t: Tok[]) => t.filter((x) => x.quoted || !x.text.startsWith('-
 const isRuleDir = (p: string, home: string) => {
   const x = slash(p).replace(/^~(?=\/|$)/, slash(home))
 
-  return x.includes('claude-sync-personal') || x.includes('agent-sync-personal') || x.startsWith(`${slash(home).replace(/\/$/, '')}/.claude-sync/`)
+  const h = slash(home).replace(/\/$/, '')
+
+  return x.includes('claude-sync-personal') || x.includes('agent-sync-personal') || x.startsWith(`${h}/.agent-sync/`) || x.startsWith(`${h}/.claude-sync/`)
 }
 
 // True when the command itself writes a rule file (redirect target, tee/sed -i/perl -i/mv/cp file, open(...,'w') path, git push from a rule folder).
@@ -128,7 +134,7 @@ function writesRuleFile(command: string, home: string): boolean {
   return false
 }
 
-// Reason to refuse, or undefined to allow. `allowedCwd` is true for claude-sync-data / claude-sync checkouts.
+// Reason to refuse, or undefined to allow. `allowedCwd` is true for agent-sync-data / agent-sync checkouts.
 export function ruleGuard(a: { tool: string; input: Record<string, unknown>; home: string; allowedCwd: boolean; checkout: string }): string | undefined {
   if (a.allowedCwd) return undefined
   const { tool, input, home } = a

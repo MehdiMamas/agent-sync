@@ -6,9 +6,28 @@ use crate::atomic::write_atomic;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub const TASK_FOLDER: &str = "\\claude-sync\\";
-pub const LAUNCHD_PREFIX: &str = "dev.claude-sync.job.";
-pub const SYSTEMD_PREFIX: &str = "claude-sync-job-";
+pub const TASK_FOLDER: &str = "\\agent-sync\\";
+pub const LAUNCHD_PREFIX: &str = "dev.agent-sync.job.";
+pub const SYSTEMD_PREFIX: &str = "agent-sync-job-";
+
+/// The names of one OS task of a group job.
+struct Names {
+    folder: &'static str,
+    launchd: &'static str,
+    systemd: &'static str,
+}
+const NEW: Names = Names {
+    folder: TASK_FOLDER,
+    launchd: LAUNCHD_PREFIX,
+    systemd: SYSTEMD_PREFIX,
+};
+/// What v2.2.4 registered: a re-register or an unregister removes the old task, so a job never
+/// runs twice after the rename.
+const OLD: Names = Names {
+    folder: "\\claude-sync\\",
+    launchd: "dev.claude-sync.job.",
+    systemd: "claude-sync-job-",
+};
 pub const OS_GRACE_MINUTES: u32 = 10;
 /// The most (hour, minute) times one job may have. Task Scheduler takes 48 triggers per task.
 pub const MAX_TIMES: usize = 48;
@@ -254,7 +273,7 @@ pub fn task_xml(task: &TaskSpec, user: &str) -> String {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Author>claude-sync</Author>
+    <Author>agent-sync</Author>
     <Description>{desc}</Description>
   </RegistrationInfo>
   <Triggers>
@@ -293,7 +312,7 @@ pub fn task_xml(task: &TaskSpec, user: &str) -> String {
 </Task>
 "#,
         desc = xml_escape(&format!(
-            "{} (claude-sync group job {})",
+            "{} (agent-sync group job {})",
             task.title, task.id
         )),
         limit = task.timeout_minutes + OS_GRACE_MINUTES,
@@ -384,7 +403,7 @@ pub fn systemd_service(task: &TaskSpec) -> String {
         .collect();
     let title: String = task.title.chars().filter(|c| !c.is_control()).collect();
     format!(
-        "[Unit]\nDescription={title} (claude-sync group job {id})\n\n[Service]\nType=oneshot\nExecStart={exec}\nTimeoutStartSec={secs}\n",
+        "[Unit]\nDescription={title} (agent-sync group job {id})\n\n[Service]\nType=oneshot\nExecStart={exec}\nTimeoutStartSec={secs}\n",
         id = task.id,
         exec = exec.join(" "),
         secs = (task.timeout_minutes + OS_GRACE_MINUTES) * 60,
@@ -406,7 +425,7 @@ pub fn systemd_timer(task: &TaskSpec) -> String {
         lines.push_str(&format!("OnCalendar={days}*-*-* {h:02}:{m:02}:00\n"));
     }
     format!(
-        "[Unit]\nDescription={} (claude-sync group job {})\n\n[Timer]\n{lines}Persistent=true\n\n[Install]\nWantedBy=timers.target\n",
+        "[Unit]\nDescription={} (agent-sync group job {})\n\n[Timer]\n{lines}Persistent=true\n\n[Install]\nWantedBy=timers.target\n",
         task.title.chars().filter(|c| !c.is_control()).collect::<String>(),
         task.id,
     )
@@ -456,7 +475,7 @@ fn s(v: &[&str]) -> Vec<String> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
-    /// Task Scheduler folder `\claude-sync\`; `temp` holds the XML handed to `schtasks`; `user` is `DOMAIN\name`.
+    /// Task Scheduler folder `\agent-sync\`; `temp` holds the XML handed to `schtasks`; `user` is `DOMAIN\name`.
     Windows {
         temp: PathBuf,
         user: String,
@@ -548,12 +567,19 @@ impl Tasks<'_> {
         }
     }
     fn crontab_without(table: &str, id: Option<&str>) -> String {
-        let end = id.map(|i| format!("# {SYSTEMD_PREFIX}{i}"));
+        Self::crontab_without_as(
+            &Self::crontab_without_as(table, id, SYSTEMD_PREFIX),
+            id,
+            OLD.systemd,
+        )
+    }
+    fn crontab_without_as(table: &str, id: Option<&str>, prefix: &str) -> String {
+        let end = id.map(|i| format!("# {prefix}{i}"));
         let mut out: String = table
             .lines()
             .filter(|l| match &end {
                 Some(e) => !l.ends_with(e.as_str()),
-                None => !l.contains(&format!("# {SYSTEMD_PREFIX}")),
+                None => !l.contains(&format!("# {prefix}")),
             })
             .map(|l| format!("{l}\n"))
             .collect();
@@ -564,10 +590,11 @@ impl Tasks<'_> {
     }
 
     pub fn register(&self, t: &TaskSpec) -> Result<(), String> {
+        let _ = self.unregister_as(&t.id, &OLD);
         match &self.kind {
             Kind::Windows { temp, user } => {
                 let f = temp.join(format!(
-                    "claude-sync-task-{}-{}.xml",
+                    "agent-sync-task-{}-{}.xml",
                     std::process::id(),
                     t.id
                 ));
@@ -640,13 +667,18 @@ impl Tasks<'_> {
     }
 
     pub fn unregister(&self, id: &str) -> Result<(), String> {
+        let old = self.unregister_as(id, &OLD);
+        self.unregister_as(id, &NEW).and(old)
+    }
+
+    fn unregister_as(&self, id: &str, n: &Names) -> Result<(), String> {
         let gone = |r: std::io::Result<()>| match r {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
         };
         match &self.kind {
             Kind::Windows { .. } => {
-                let name = format!("{TASK_FOLDER}{id}");
+                let name = format!("{}{id}", n.folder);
                 if !self.go("schtasks.exe", &["/Query", "/TN", &name], None)?.ok {
                     return Ok(());
                 }
@@ -659,11 +691,11 @@ impl Tasks<'_> {
             Kind::Launchd { agents_dir, uid } => {
                 let _ = self.go(
                     "/bin/launchctl",
-                    &["bootout", &format!("gui/{uid}/{LAUNCHD_PREFIX}{id}")],
+                    &["bootout", &format!("gui/{uid}/{}{id}", n.launchd)],
                     None,
                 );
                 gone(std::fs::remove_file(
-                    agents_dir.join(format!("{LAUNCHD_PREFIX}{id}.plist")),
+                    agents_dir.join(format!("{}{id}.plist", n.launchd)),
                 ))
             }
             Kind::Systemd { units_dir } => {
@@ -673,13 +705,13 @@ impl Tasks<'_> {
                         "--user",
                         "disable",
                         "--now",
-                        &format!("{SYSTEMD_PREFIX}{id}.timer"),
+                        &format!("{}{id}.timer", n.systemd),
                     ],
                     None,
                 );
                 for ext in ["timer", "service"] {
                     gone(std::fs::remove_file(
-                        units_dir.join(format!("{SYSTEMD_PREFIX}{id}.{ext}")),
+                        units_dir.join(format!("{}{id}.{ext}", n.systemd)),
                     ))?;
                 }
                 let _ = self.go("systemctl", &["--user", "daemon-reload"], None);
@@ -687,7 +719,7 @@ impl Tasks<'_> {
             }
             Kind::Cron => {
                 let t = self.crontab_read()?;
-                let n = Self::crontab_without(&t, Some(id));
+                let n = Self::crontab_without_as(&t, Some(id), n.systemd);
                 if n == t {
                     return Ok(());
                 }
@@ -854,12 +886,12 @@ mod tests {
         );
         assert_eq!(utf16_bytes("a")[..2], [0xFF, 0xFE]);
         let p = launchd_plist(&t, LAUNCHD_PREFIX);
-        assert!(p.contains("dev.claude-sync.job.a1") && p.contains("<key>Weekday</key>"));
+        assert!(p.contains("dev.agent-sync.job.a1") && p.contains("<key>Weekday</key>"));
         assert!(systemd_timer(&t).contains("OnCalendar=Mon,Thu *-*-* 10:17:00"));
         assert!(systemd_service(&t).contains("TimeoutStartSec=1800"));
         assert_eq!(
             cron_lines(&t),
-            ["17 10 * * 1,4 /opt/cs run-job acme/a a1 # claude-sync-job-a1"]
+            ["17 10 * * 1,4 /opt/cs run-job acme/a a1 # agent-sync-job-a1"]
         );
     }
 
@@ -894,7 +926,7 @@ mod tests {
         // gone from the want list: removed, plist deleted
         let (have, r) = reconcile(&t, &[], &have, false);
         assert_eq!(r.unregistered, ["a1"]);
-        assert!(have.is_empty() && !dir.path().join("dev.claude-sync.job.a1.plist").exists());
+        assert!(have.is_empty() && !dir.path().join("dev.agent-sync.job.a1.plist").exists());
     }
 
     #[test]
@@ -905,9 +937,40 @@ mod tests {
             run: &cap,
         };
         t.register(&spec("a1")).unwrap();
-        assert!(cap.1.borrow().ends_with("# claude-sync-job-a1\n"));
+        assert!(cap.1.borrow().ends_with("# agent-sync-job-a1\n"));
         assert_eq!(
-            Tasks::crontab_without("0 1 * * * mine\n17 10 * * 1 x # claude-sync-job-a1\n", None),
+            Tasks::crontab_without("0 1 * * * mine\n17 10 * * 1 x # agent-sync-job-a1\n", None),
+            "0 1 * * * mine\n"
+        );
+    }
+
+    #[test]
+    fn registering_a_job_removes_the_task_v2_2_4_made_for_it() {
+        let cap = Cap::default();
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("dev.claude-sync.job.a1.plist");
+        std::fs::write(&old, "old").unwrap();
+        let t = Tasks {
+            kind: Kind::Launchd {
+                agents_dir: dir.path().into(),
+                uid: "501".into(),
+            },
+            run: &cap,
+        };
+        t.register(&spec("a1")).unwrap();
+        assert!(!old.exists());
+        assert!(dir.path().join("dev.agent-sync.job.a1.plist").exists());
+        assert!(cap
+            .0
+            .borrow()
+            .iter()
+            .any(|c| c == "/bin/launchctl bootout gui/501/dev.claude-sync.job.a1"));
+        // cron: the old marked line goes, a foreign line stays
+        assert_eq!(
+            Tasks::crontab_without(
+                "0 1 * * * mine\n17 10 * * 1 x # claude-sync-job-a1\n",
+                Some("a1")
+            ),
             "0 1 * * * mine\n"
         );
     }

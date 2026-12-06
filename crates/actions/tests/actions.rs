@@ -1,8 +1,8 @@
 //! Each command against a fake GitHub (wiremock) and a temp home; the loop with a fake clock.
+use agent_sync_actions::*;
+use agent_sync_github::secrets::SecretStore;
+use agent_sync_github::{Config, Result as GhResult};
 use base64::Engine as _;
-use claude_sync_actions::*;
-use claude_sync_github::secrets::SecretStore;
-use claude_sync_github::{Config, Result as GhResult};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -32,11 +32,13 @@ struct T {
     dir: tempfile::TempDir,
     clock: Arc<AtomicI64>,
     secrets: Arc<Map>,
-    jobs: Mutex<Option<claude_sync_actions::jobs::JobsEnv>>,
+    jobs: Mutex<Option<agent_sync_actions::jobs::JobsEnv>>,
     device: &'static str,
     no_auto: std::sync::atomic::AtomicBool,
     /// Served commits have no GitHub account behind the author (only a git name).
     anon: std::sync::atomic::AtomicBool,
+    /// Serve the group file under its v2.2.4 name.
+    old_marker: std::sync::atomic::AtomicBool,
 }
 
 impl T {
@@ -53,6 +55,7 @@ impl T {
             jobs: Mutex::new(None),
             no_auto: Default::default(),
             anon: Default::default(),
+            old_marker: Default::default(),
         }
     }
     fn env(&self, client_id: &str) -> Env {
@@ -69,11 +72,11 @@ impl T {
                 retry_delay: Duration::from_millis(1),
             },
             app_client_id: String::new(),
-            secrets: claude_sync_actions::Secrets(self.secrets.clone()),
+            secrets: agent_sync_actions::Secrets(self.secrets.clone()),
             now: Arc::new(move || clock.load(Ordering::SeqCst)),
             device: format!("ann@{}", self.device),
-            procs: Arc::new(claude_sync_actions::handover::NoProcs),
-            runner: Arc::new(claude_sync_actions::runner::NoRunner),
+            procs: Arc::new(agent_sync_actions::handover::NoProcs),
+            runner: Arc::new(agent_sync_actions::runner::NoRunner),
             no_auto_personal: self.no_auto.load(Ordering::SeqCst),
         }
     }
@@ -91,7 +94,7 @@ impl T {
         self.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
             .await;
         self.secrets
-            .set("ann", &claude_sync_github::Tokens::plain("tok").to_secret())
+            .set("ann", &agent_sync_github::Tokens::plain("tok").to_secret())
             .unwrap();
         self.secrets.set("@current", "ann").unwrap();
         let jobs = self.jobs.lock().unwrap().clone();
@@ -107,7 +110,7 @@ impl T {
             json!({"sha": "c1"}),
         )
         .await;
-        self.mock("GET", &format!("{r}/git/trees/c1"), 200, json!({"sha": "t0", "tree": [{"path": "claude-sync.json", "mode": "100644", "type": "blob", "sha": "g1"}]})).await;
+        self.mock("GET", &format!("{r}/git/trees/c1"), 200, json!({"sha": "t0", "tree": [{"path": "agent-sync.json", "mode": "100644", "type": "blob", "sha": "g1"}]})).await;
         let body =
             serde_json::to_string_pretty(&json!({"schema": 1, "name": "Team", "members": ["ann"]}))
                 .unwrap();
@@ -235,7 +238,7 @@ async fn create_group_makes_repo_topic_ruleset_and_first_commit() {
         "PUT",
         "/repos/ann/team/topics",
         200,
-        json!({"names": ["claude-sync-group"]}),
+        json!({"names": ["agent-sync-group"]}),
     )
     .await;
     t.mock("GET", "/repos/ann/team/rulesets", 200, json!([]))
@@ -410,7 +413,7 @@ async fn join_refuses_public_repos_and_non_groups_and_leave_removes() {
         .unwrap_err();
     assert_eq!(
         e.0,
-        "zed/plain is not an Agent Sync group (no claude-sync.json)"
+        "zed/plain is not an Agent Sync group (no agent-sync.json)"
     );
     // a real group by someone else: join, reorder, off, leave
     t.mock(
@@ -461,9 +464,10 @@ async fn discover_lists_unjoined_private_groups() {
         "/user/repos",
         200,
         json!([
-        {"name": "a", "full_name": "zed/a", "private": true, "topics": ["claude-sync-group"]},
+        {"name": "a", "full_name": "zed/a", "private": true, "topics": ["agent-sync-group"]},
         {"name": "b", "full_name": "zed/b", "private": true, "topics": []},
-        {"name": "c", "full_name": "zed/c", "private": false, "topics": ["claude-sync-group"]}]),
+        {"name": "c", "full_name": "zed/c", "private": false, "topics": ["agent-sync-group"]},
+        {"name": "d", "full_name": "zed/d", "private": true, "topics": ["claude-sync-group"]}]),
     )
     .await;
     t.serve_repo(
@@ -474,10 +478,17 @@ async fn discover_lists_unjoined_private_groups() {
         false,
     )
     .await;
-    let found = vec![DiscoverView {
-        repo: "zed/a".into(),
-        members: Some(2),
-    }];
+    let found = vec![
+        DiscoverView {
+            repo: "zed/a".into(),
+            members: Some(2),
+        },
+        // the old topic counts; its files are not served here, so no member count
+        DiscoverView {
+            repo: "zed/d".into(),
+            members: None,
+        },
+    ];
     assert_eq!(
         h.send(Command::Discover).await.unwrap(),
         Event::Discovered(found.clone())
@@ -489,14 +500,23 @@ async fn discover_lists_unjoined_private_groups() {
 async fn invitations_and_pause_and_a_401_stops_the_loop() {
     let t = T::new().await;
     let h = t.signed_in().await;
-    // Only claude-sync groups count: the topic, else (topics unreadable before accepting) the
+    // Only agent-sync groups count: the topic, else (topics unreadable before accepting) the
     // default group repo name. zed/app is someone's plain repo.
     t.mock("GET", "/user/repository_invitations", 200, json!([
-        {"id": 7, "repository": {"name": "t", "full_name": "zed/t", "private": true, "topics": ["claude-sync-group"]}, "inviter": {"login": "zed"}, "created_at": "2024-01-02T03:04:05Z"},
+        {"id": 7, "repository": {"name": "t", "full_name": "zed/t", "private": true, "topics": ["agent-sync-group"]}, "inviter": {"login": "zed"}, "created_at": "2024-01-02T03:04:05Z"},
         {"id": 8, "repository": {"name": "app", "full_name": "zed/app", "private": true, "topics": []}, "inviter": {"login": "zed"}},
         {"id": 9, "repository": {"name": "tools", "full_name": "zed/tools", "private": true}, "inviter": {"login": "zed"}},
-        {"id": 10, "repository": {"name": "claude-sync-data", "full_name": "bo/claude-sync-data", "private": true}, "inviter": {"login": "bo"}}
+        {"id": 10, "repository": {"name": "agent-sync-data", "full_name": "bo/agent-sync-data", "private": true}, "inviter": {"login": "bo"}},
+        {"id": 11, "repository": {"name": "old", "full_name": "zed/old", "private": true, "topics": ["claude-sync-group"]}, "inviter": {"login": "zed"}},
+        {"id": 12, "repository": {"name": "claude-sync-data", "full_name": "cy/claude-sync-data", "private": true}, "inviter": {"login": "cy"}}
     ])).await;
+    t.mock(
+        "GET",
+        "/repos/cy/claude-sync-data/topics",
+        404,
+        json!({"message": "Not Found"}),
+    )
+    .await;
     t.mock(
         "GET",
         "/repos/zed/tools/topics",
@@ -506,14 +526,14 @@ async fn invitations_and_pause_and_a_401_stops_the_loop() {
     .await;
     t.mock(
         "GET",
-        "/repos/bo/claude-sync-data/topics",
+        "/repos/bo/agent-sync-data/topics",
         404,
         json!({"message": "Not Found"}),
     )
     .await;
     h.send(Command::WindowOpened).await.unwrap();
     let ids: Vec<u64> = h.snapshot().invitations.iter().map(|i| i.id).collect();
-    assert_eq!(ids, vec![7, 10]);
+    assert_eq!(ids, vec![7, 10, 11, 12]);
     assert_eq!(
         h.snapshot().invitations[0],
         InvitationView {
@@ -539,7 +559,7 @@ async fn invitations_and_pause_and_a_401_stops_the_loop() {
     .await;
     h.send(Command::WindowOpened).await.unwrap();
     let ids: Vec<u64> = h.snapshot().invitations.iter().map(|i| i.id).collect();
-    assert_eq!(ids, vec![7, 10]);
+    assert_eq!(ids, vec![7, 10, 11, 12]);
     h.send(Command::SetInterval { secs: 5 }).await.unwrap();
     assert_eq!(h.snapshot().interval_secs, 30); // clamped to 30 s .. 15 min
     h.send(Command::Pause).await.unwrap();
@@ -569,7 +589,7 @@ async fn invitations_and_pause_and_a_401_stops_the_loop() {
 async fn accepting_an_invitation_joins_the_group() {
     let t = T::new().await;
     let h = t.signed_in().await;
-    t.mock("GET", "/user/repository_invitations", 200, json!([{"id": 7, "repository": {"name": "team", "full_name": "zed/team", "private": true, "topics": ["claude-sync-group"]}, "inviter": {"login": "zed"}}])).await;
+    t.mock("GET", "/user/repository_invitations", 200, json!([{"id": 7, "repository": {"name": "team", "full_name": "zed/team", "private": true, "topics": ["agent-sync-group"]}, "inviter": {"login": "zed"}}])).await;
     t.mock("PATCH", "/user/repository_invitations/7", 204, json!(null))
         .await;
     t.mock(
@@ -599,7 +619,7 @@ fn b64(s: &str) -> String {
 }
 
 impl T {
-    /// A joined group `zed/team` whose main holds claude-sync.json and the given files.
+    /// A joined group `zed/team` whose main holds agent-sync.json and the given files.
     async fn group_with(&self, head: &str, files: &[(&str, &str)]) -> Handle {
         self.group_with_tick(head, files, Duration::from_secs(3600))
             .await
@@ -623,7 +643,7 @@ impl T {
         self.serve(head, files).await;
         h
     }
-    /// Make main serve `head` with these files (plus claude-sync.json).
+    /// Make main serve `head` with these files (plus agent-sync.json).
     async fn serve(&self, head: &str, files: &[(&str, &str)]) {
         let gf =
             json!({"schema": 1, "name": "Team", "members": ["ann"], "autoAcceptClaudeMd": false});
@@ -669,10 +689,13 @@ impl T {
         self.mock("GET", &format!("{r}/commits"), 200, json!([{"sha": head, "commit": {"message": "edit\n\nmore", "author": who, "committer": who}, "author": account}])).await;
         let gf = serde_json::to_string_pretty(&gf).unwrap();
         // a blob sha names its content, as on GitHub
-        let gsha = claude_sync_store::blob_sha(gf.as_bytes());
-        let mut tree = vec![
-            json!({"path": "claude-sync.json", "mode": "100644", "type": "blob", "sha": gsha}),
-        ];
+        let gsha = agent_sync_store::blob_sha(gf.as_bytes());
+        let marker = if self.old_marker.load(Ordering::SeqCst) {
+            "claude-sync.json"
+        } else {
+            "agent-sync.json"
+        };
+        let mut tree = vec![json!({"path": marker, "mode": "100644", "type": "blob", "sha": gsha})];
         self.mock(
             "GET",
             &format!("{r}/git/blobs/{gsha}"),
@@ -714,6 +737,19 @@ async fn sync_now_delivers_files_and_a_tick_does_too() {
     assert!(matches!(e, Event::Synced { failed: 0, .. }), "{e:?}");
     assert!(t.file("skills/demo/SKILL.md").exists());
     assert!(!h.snapshot().syncing);
+    assert_eq!(h.snapshot().groups[0].status, GroupStatus::Synced);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_group_that_still_has_the_old_claude_sync_json_syncs_like_any_other() {
+    let t = T::new().await;
+    t.old_marker.store(true, Ordering::SeqCst);
+    let h = t
+        .group_with("h1", &[("skills/demo/SKILL.md", "---\nname: demo\n---\n")])
+        .await;
+    let e = h.send(Command::SyncNow).await.unwrap();
+    assert!(matches!(e, Event::Synced { failed: 0, .. }), "{e:?}");
+    assert!(t.file("skills/demo/SKILL.md").exists());
     assert_eq!(h.snapshot().groups[0].status, GroupStatus::Synced);
 }
 
@@ -852,7 +888,7 @@ async fn claude_md_changes_are_held_for_review_then_accepted() {
         .group_with("h1", &[("CLAUDE.md", &md(&["- Be kind"]))])
         .await;
     h.send(Command::SyncNow).await.unwrap(); // first sight: accepted as is
-    let copy = t.dir.path().join(".claude-sync/groups");
+    let copy = t.dir.path().join(".agent-sync/app/groups");
     let read_copy = || {
         let d = std::fs::read_dir(&copy)
             .unwrap()
@@ -900,7 +936,7 @@ async fn serve_auto(t: &T, head: &str, text: &str) {
 }
 
 fn copy_file(t: &T) -> std::path::PathBuf {
-    let d = std::fs::read_dir(t.dir.path().join(".claude-sync/groups"))
+    let d = std::fs::read_dir(t.dir.path().join(".agent-sync/app/groups"))
         .unwrap()
         .next()
         .unwrap()
@@ -924,7 +960,7 @@ fn backed_up(t: &T, needle: &str) -> bool {
                 }
             })
     }
-    walk(&t.dir.path().join(".claude-sync/backups"), needle)
+    walk(&t.dir.path().join(".agent-sync/app/backups"), needle)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1092,7 +1128,7 @@ async fn edit_line_of_the_own_text_rewrites_it_with_a_backup() {
         md(&["# Me", "- Use tabs in Go only", "- B"])
     );
     assert_eq!(
-        std::fs::read_dir(t.dir.path().join(".claude-sync/backups"))
+        std::fs::read_dir(t.dir.path().join(".agent-sync/app/backups"))
             .unwrap()
             .count(),
         1
@@ -1201,7 +1237,7 @@ async fn commit_marker_bytes_and_leave_removes_delivered_files() {
         )
         .await;
     h.send(Command::SyncNow).await.unwrap();
-    let marker = t.dir.path().join(".claude-sync/marketplaces/mp/COMMIT");
+    let marker = t.dir.path().join(".agent-sync/app/marketplaces/mp/COMMIT");
     assert_eq!(
         std::fs::read_to_string(&marker).unwrap(),
         "h1\n2026-01-02T03:04:05Z\n"
@@ -1373,7 +1409,7 @@ async fn keep_mine_undo_and_a_secret_blocks_sharing() {
     .unwrap();
     assert_eq!(std::fs::read_to_string(&f).unwrap(), orig);
     assert!(edits().await.is_empty());
-    let backups = t.dir.path().join(".claude-sync/backups/zed__team");
+    let backups = t.dir.path().join(".agent-sync/app/backups/zed__team");
     let stamp = std::fs::read_dir(backups)
         .unwrap()
         .next()
@@ -1549,14 +1585,14 @@ async fn app_coverage_lists_joined_groups_the_app_cannot_reach() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_install_note_lists_what_the_v1_import_skipped_or_did_not_know() {
-    use claude_sync_store::{import_v1, DaemonLockHeld, Db};
+    use agent_sync_store::{import_v1, DaemonLockHeld, Db};
     let t = T::new().await;
-    let state = t.dir.path().join(".claude-sync");
+    let state = t.dir.path().join(".agent-sync/app");
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join("app.json"), r#"{"paused":false}"#).unwrap();
     std::fs::write(state.join("jobs.json"), "{ torn").unwrap();
     std::fs::write(state.join("surprise.json"), "{}").unwrap();
-    let db = Db::open(&state.join("claude-sync.db")).unwrap();
+    let db = Db::open(&state.join("agent-sync.db")).unwrap();
     import_v1(
         &db,
         &state,
@@ -1581,12 +1617,12 @@ async fn recent_logs_are_the_newest_file_redacted_and_cut() {
         h.send(Command::RecentLogs).await.unwrap(),
         Event::Text(String::new())
     );
-    let dir = t.dir.path().join(".claude-sync/logs");
+    let dir = t.dir.path().join(".agent-sync/app/logs");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("claude-sync.2026-01-01.log"), "old\n").unwrap();
+    std::fs::write(dir.join("agent-sync.2026-01-01.log"), "old\n").unwrap();
     let secret = format!("ghp_{}", "a".repeat(36));
     let body = format!("{}\nwith token {secret}\n", "x".repeat(300 * 1024));
-    std::fs::write(dir.join("claude-sync.2026-01-02.log"), body).unwrap();
+    std::fs::write(dir.join("agent-sync.2026-01-02.log"), body).unwrap();
     let Event::Text(out) = h.send(Command::RecentLogs).await.unwrap() else {
         panic!()
     };
@@ -1707,8 +1743,8 @@ async fn sharing_an_edit_a_skill_and_claude_md_pushes_the_expected_bytes() {
 #[cfg(unix)]
 mod jobs {
     use super::*;
-    use claude_sync_actions::jobs::{remove_jobs, JobsEnv};
-    use claude_sync_fs::tasks::{Kind, Out, Runner};
+    use agent_sync_actions::jobs::{remove_jobs, JobsEnv};
+    use agent_sync_fs::tasks::{Kind, Out, Runner};
     use std::sync::atomic::AtomicBool;
 
     #[derive(Default)]
@@ -1769,7 +1805,7 @@ mod jobs {
         let spawned: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
         let (o, s) = (online.clone(), spawned.clone());
         let env = JobsEnv {
-            exe: "/app/claude-sync".into(),
+            exe: "/app/agent-sync".into(),
             kind: Kind::Launchd {
                 agents_dir: agents.clone(),
                 uid: "501".into(),
@@ -1805,10 +1841,10 @@ mod jobs {
 
     impl Rig {
         fn plist(&self) -> std::path::PathBuf {
-            self.agents.join("dev.claude-sync.job.nightly.plist")
+            self.agents.join("dev.agent-sync.job.nightly.plist")
         }
         fn logs(&self) -> std::path::PathBuf {
-            self.t.dir.path().join(".claude-sync/logs/jobs/nightly")
+            self.t.dir.path().join(".agent-sync/app/logs/jobs/nightly")
         }
         /// Run the job the way the hidden `run-job` subcommand does: a fresh core on the same state.
         async fn run(&self, manual: bool) -> Result<String> {
@@ -1844,7 +1880,7 @@ mod jobs {
         h.send(acc("nightly")).await.unwrap();
         let plist = std::fs::read_to_string(r.plist()).unwrap();
         assert!(
-            plist.contains("/app/claude-sync")
+            plist.contains("/app/agent-sync")
                 && plist.contains("run-job")
                 && plist.contains("nightly")
         );
@@ -1858,7 +1894,7 @@ mod jobs {
 
         // a moved exe re-registers once, and the old registration is replaced, not added to
         let mut moved = r.env.clone();
-        moved.exe = "/elsewhere/claude-sync".into();
+        moved.exe = "/elsewhere/agent-sync".into();
         let h2 = {
             let h = spawn_with(r.t.env("cid"), Duration::from_secs(3600), Some(moved))
                 .await
@@ -1868,7 +1904,7 @@ mod jobs {
         };
         assert!(std::fs::read_to_string(r.plist())
             .unwrap()
-            .contains("/elsewhere/claude-sync"));
+            .contains("/elsewhere/agent-sync"));
         let n = r.fake.calls.lock().unwrap().len();
         h2.send(Command::SyncNow).await.unwrap();
         assert_eq!(r.fake.calls.lock().unwrap().len(), n);
@@ -1984,7 +2020,7 @@ mod jobs {
         assert!(h.snapshot().jobs[0].last_run > 0);
 
         // a fresh lock means a run is going; a stale one is broken
-        let lock = r.t.dir.path().join(".claude-sync/jobs/nightly/lock");
+        let lock = r.t.dir.path().join(".agent-sync/app/jobs/nightly/lock");
         let now = r.t.clock.load(Ordering::SeqCst);
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
         std::fs::write(&lock, format!("1 {}", now - 60)).unwrap();
@@ -2147,7 +2183,7 @@ mod jobs {
     #[test]
     fn without_a_store_the_v1_jobs_file_names_the_tasks() {
         let dir = tempfile::tempdir().unwrap();
-        let state = dir.path().join(".claude-sync");
+        let state = dir.path().join(".agent-sync/app");
         std::fs::create_dir_all(&state).unwrap();
         std::fs::write(
             state.join("jobs.json"),
@@ -2175,16 +2211,13 @@ mod jobs {
             .unwrap()
             .iter()
             .any(|c| c.contains("nightly")));
-        assert!(
-            !state.join("claude-sync.db").exists(),
-            "no store is created"
-        );
+        assert!(!state.join("agent-sync.db").exists(), "no store is created");
     }
 }
 
 mod personal {
     use super::*;
-    use claude_sync_store::blob_sha;
+    use agent_sync_store::blob_sha;
     use std::collections::{BTreeMap, HashMap};
     use wiremock::{Request, Respond};
 
@@ -2299,7 +2332,7 @@ mod personal {
                 Box::new(|g, _| {
                     g.exists = true;
                     g.private = true;
-                    g.put("README.md", "# claude-sync personal memory\n");
+                    g.put("README.md", "# agent-sync personal memory\n");
                     ResponseTemplate::new(201).set_body_json(repo_json(g))
                 }),
             ),
@@ -2470,7 +2503,7 @@ mod personal {
             std::fs::write(p, text).unwrap();
         }
         fn memory(&self) -> String {
-            let enc = claude_sync_fs::disk::encode_folder(&self.t.dir.path().to_string_lossy());
+            let enc = agent_sync_fs::disk::encode_folder(&self.t.dir.path().to_string_lossy());
             format!("projects/{enc}/memory/MEMORY.md")
         }
         async fn sync(&self) {
@@ -2495,7 +2528,7 @@ mod personal {
         assert!(p.devices[0].this && p.devices[0].name == "laptop");
         let files = git.lock().unwrap().files();
         assert_eq!(
-            files["claude-sync-personal.json"].replace(char::is_whitespace, ""),
+            files["agent-sync-personal.json"].replace(char::is_whitespace, ""),
             r#"{"format":1,"newDevicesJoin":true}"#
         );
         assert_eq!(files["CLAUDE.md"], "# Mine\nalways test\n");
@@ -2573,7 +2606,7 @@ mod personal {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn an_existing_repo_under_the_old_name_keeps_working() {
-        // a repo made before the rename: the marker is there, the name is the old one
+        // a repo made before the rename: the marker (claude-sync-personal.json) and the name are the old ones
         let git = new_git();
         {
             let mut g = git.lock().unwrap();
@@ -2604,7 +2637,7 @@ mod personal {
                 g.exists = true;
                 g.private = true;
                 g.put(
-                    "claude-sync-personal.json",
+                    "agent-sync-personal.json",
                     "{\"format\":1,\"new_devices_join\":true}",
                 );
                 g.put("CLAUDE.md", "# Mine\n");
@@ -2630,7 +2663,7 @@ mod personal {
             g.exists = true;
             g.private = true;
             g.put(
-                "claude-sync-personal.json",
+                "agent-sync-personal.json",
                 "{\"format\":1,\"new_devices_join\":true}",
             );
             g.put("CLAUDE.md", "# Mine\n");
@@ -2650,11 +2683,11 @@ mod personal {
         git.lock().unwrap().put("CLAUDE.md", "# Mine, edited\n");
         a.sync().await;
         // only the changed blob downloads: the unchanged synced files and the repo's own
-        // control files (claude-sync-personal.json, devices.json) are not fetched again
+        // control files (agent-sync-personal.json, devices.json) are not fetched again
         let got = &blob_gets().await[before..];
         let n = |t: &str| {
             got.iter()
-                .filter(|s| **s == claude_sync_store::blob_sha(t.as_bytes()))
+                .filter(|s| **s == agent_sync_store::blob_sha(t.as_bytes()))
                 .count()
         };
         assert_eq!(n("# Mine, edited\n"), 1, "{got:?}");
@@ -2674,7 +2707,7 @@ mod personal {
                 g.private = true;
                 g.down = down;
                 g.put(
-                    "claude-sync-personal.json",
+                    "agent-sync-personal.json",
                     "{\"format\":1,\"new_devices_join\":true}",
                 );
                 g.put("CLAUDE.md", "# Mine\n");
@@ -2849,7 +2882,7 @@ mod personal {
             .await
             .unwrap();
         assert!(!a.personal().await.new_devices_join);
-        assert!(git.lock().unwrap().files()["claude-sync-personal.json"].contains("false"));
+        assert!(git.lock().unwrap().files()["agent-sync-personal.json"].contains("false"));
         // a new device is offered the repo, not joined
         let b = device("desktop", &git).await;
         b.sync().await;
@@ -2859,7 +2892,7 @@ mod personal {
             .await
             .unwrap();
         assert!(a.personal().await.new_devices_join);
-        assert!(git.lock().unwrap().files()["claude-sync-personal.json"].contains("true"));
+        assert!(git.lock().unwrap().files()["agent-sync-personal.json"].contains("true"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2954,7 +2987,7 @@ mod personal {
         // devices stop joining
         a.h.send(Command::PersonalOff).await.unwrap();
         assert!(!a.personal().await.on);
-        assert!(git.lock().unwrap().files()["claude-sync-personal.json"].contains("false"));
+        assert!(git.lock().unwrap().files()["agent-sync-personal.json"].contains("false"));
         b.sync().await;
         assert!(!b.personal().await.on);
         // a third device is offered it, not joined
@@ -3071,9 +3104,9 @@ mod personal {
         // one warm pass learns the ETags, as a running app has
         t.clock.fetch_add(60, Ordering::SeqCst);
         h.send(Command::SyncNow).await.unwrap();
-        let db_path = t.dir.path().join(".claude-sync/claude-sync.db");
+        let db_path = t.dir.path().join(".agent-sync/app/agent-sync.db");
         let counted = || -> u64 {
-            let db = claude_sync_store::Db::open(&db_path).unwrap();
+            let db = agent_sync_store::Db::open(&db_path).unwrap();
             db.requests().unwrap().iter().map(|r| r.n).sum()
         };
         h.send(Command::Resume).await.unwrap();
@@ -4521,7 +4554,7 @@ mod extras {
         h.send(Command::SshSet { on: false }).await.unwrap();
         assert!(!h.snapshot().ssh_on);
 
-        let file = claude_sync_fs::Home::under(t.dir.path())
+        let file = agent_sync_fs::Home::under(t.dir.path())
             .state
             .join("activity.json");
         let read = || -> serde_json::Value {
@@ -4687,7 +4720,7 @@ mod recovery_and_requests {
             assert_eq!(c.snapshot().login.as_deref(), Some("ann"));
             assert_eq!(
                 secrets.get("ann").unwrap().unwrap(),
-                claude_sync_github::Tokens::plain("ghtok").to_secret()
+                agent_sync_github::Tokens::plain("ghtok").to_secret()
             );
             // signed in as ann: a token of bob is refused, nothing changes
             assert!(!c.recover_sign_in("bobtok"));
@@ -4703,19 +4736,16 @@ mod recovery_and_requests {
         t.mock("GET", "/user/repository_invitations", 200, json!([]))
             .await;
         t.secrets
-            .set("ann", &claude_sync_github::Tokens::plain("tok").to_secret())
+            .set("ann", &agent_sync_github::Tokens::plain("tok").to_secret())
             .unwrap();
         t.secrets.set("@current", "ann").unwrap();
         let env = t.env("cid");
-        let db = t.dir.path().join(".claude-sync/claude-sync.db");
+        let db = t.dir.path().join(".agent-sync/app/agent-sync.db");
         tokio::task::spawn_blocking(move || {
             let mut c = Core::open(env).unwrap();
             c.load_invitations();
             drop(c);
-            let rows = claude_sync_store::Db::open(&db)
-                .unwrap()
-                .requests()
-                .unwrap();
+            let rows = agent_sync_store::Db::open(&db).unwrap().requests().unwrap();
             assert!(
                 rows.iter().any(|r| r.caller == "invitations" && r.n >= 1),
                 "{rows:?}"
@@ -4731,8 +4761,8 @@ mod recovery_and_requests {
 #[cfg(unix)]
 mod plugins {
     use super::*;
-    use claude_sync_actions::jobs::JobsEnv;
-    use claude_sync_fs::tasks::{Kind, Out, Runner};
+    use agent_sync_actions::jobs::JobsEnv;
+    use agent_sync_fs::tasks::{Kind, Out, Runner};
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
@@ -4749,7 +4779,7 @@ mod plugins {
 
     fn jobs_env(t: &T, claude: Option<PathBuf>) -> JobsEnv {
         JobsEnv {
-            exe: "/app/claude-sync".into(),
+            exe: "/app/agent-sync".into(),
             kind: Kind::Launchd {
                 agents_dir: t.dir.path().join("agents"),
                 uid: "501".into(),
@@ -4835,7 +4865,7 @@ mod plugins {
             .iter()
             .position(|l| {
                 l.starts_with("plugin marketplace add ")
-                    && l.ends_with(".claude-sync/marketplaces/mods")
+                    && l.ends_with(".agent-sync/app/marketplaces/mods")
             })
             .expect("marketplace add");
         let install = c
@@ -4854,7 +4884,7 @@ mod plugins {
                 "plugins/mods/big.bin is over the 1 MiB limit and was not placed".to_string(),
             ]
         );
-        let placed = t.dir.path().join(".claude-sync/marketplaces/mods");
+        let placed = t.dir.path().join(".agent-sync/app/marketplaces/mods");
         assert!(placed.join("router/a.txt").exists());
         assert!(
             !placed.join("big.bin").exists(),
@@ -4933,7 +4963,7 @@ mod plugins {
         *t.jobs.lock().unwrap() = Some(jobs_env(&t, None));
         let h = synced(&t).await;
         let problems = h.snapshot().groups[0].plugin_problems.clone();
-        assert_eq!(problems[0], claude_sync_actions::msg::CLAUDE_NOT_FOUND);
+        assert_eq!(problems[0], agent_sync_actions::msg::CLAUDE_NOT_FOUND);
 
         let t = T::new().await;
         let (claude, log) = fake_claude(&t);
@@ -4950,7 +4980,7 @@ mod plugins {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_first_open_imports_the_v1_state_once() {
     let t = T::new().await;
-    let state = t.dir.path().join(".claude-sync");
+    let state = t.dir.path().join(".agent-sync/app");
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join("app.json"), r#"{"paused":true}"#).unwrap();
     let env = t.env("");
@@ -4959,7 +4989,7 @@ async fn the_first_open_imports_the_v1_state_once() {
         move || Core::open(e).map(|_| ())
     });
     first.await.unwrap().unwrap();
-    let db = claude_sync_store::Db::open(&state.join("claude-sync.db")).unwrap();
+    let db = agent_sync_store::Db::open(&state.join("agent-sync.db")).unwrap();
     let report = db.import_report().unwrap().unwrap();
     assert_eq!(report.imported, ["app.json"]);
     // a v1 file that shows up later is not read: the import ran once
@@ -4969,14 +4999,14 @@ async fn the_first_open_imports_the_v1_state_once() {
         .await
         .unwrap()
         .unwrap();
-    let db = claude_sync_store::Db::open(&state.join("claude-sync.db")).unwrap();
+    let db = agent_sync_store::Db::open(&state.join("agent-sync.db")).unwrap();
     assert_eq!(db.import_report().unwrap().unwrap().imported, ["app.json"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_v1_daemon_that_cannot_be_found_or_stopped_skips_the_import_and_says_so() {
     let t = T::new().await;
-    let state = t.dir.path().join(".claude-sync");
+    let state = t.dir.path().join(".agent-sync/app");
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join("app.json"), "{}").unwrap();
     let lock = std::fs::File::create(state.join("daemon.lock")).unwrap();
@@ -4991,7 +5021,7 @@ async fn a_v1_daemon_that_cannot_be_found_or_stopped_skips_the_import_and_says_s
     );
     // nothing imported, nothing written
     assert!(!state.join("daemon.owner").exists());
-    let db = claude_sync_store::Db::open(&state.join("claude-sync.db")).unwrap();
+    let db = agent_sync_store::Db::open(&state.join("agent-sync.db")).unwrap();
     assert!(!db.has_import().unwrap());
     drop(lock);
 }
@@ -5034,7 +5064,7 @@ async fn a_hand_edit_shows_in_the_snapshot_and_notifies_once_without_a_sync() {
 async fn a_new_invitation_raises_one_notification_even_when_polled_again() {
     let t = T::new().await;
     let h = t.signed_in().await;
-    t.mock("GET", "/user/repository_invitations", 200, json!([{"id": 7, "repository": {"name": "t", "full_name": "zed/t", "private": true, "topics": ["claude-sync-group"]}, "inviter": {"login": "zed"}}])).await;
+    t.mock("GET", "/user/repository_invitations", 200, json!([{"id": 7, "repository": {"name": "t", "full_name": "zed/t", "private": true, "topics": ["agent-sync-group"]}, "inviter": {"login": "zed"}}])).await;
     h.send(Command::WindowOpened).await.unwrap();
     h.send(Command::WindowOpened).await.unwrap();
     let n: Vec<_> = h
@@ -5081,7 +5111,7 @@ async fn a_device_name_follows_the_v1_rule() {
 async fn the_snapshot_carries_the_github_app_slug_for_the_install_page() {
     let t = T::new().await;
     let h = t.signed_in().await;
-    assert_eq!(h.snapshot().app_slug, claude_sync_github::APP_SLUG);
+    assert_eq!(h.snapshot().app_slug, agent_sync_github::APP_SLUG);
     assert!(!h.snapshot().app_slug.is_empty());
 }
 
@@ -5089,7 +5119,7 @@ async fn the_snapshot_carries_the_github_app_slug_for_the_install_page() {
 async fn a_leftover_claude_md_copy_is_backed_up_and_replaced_at_first_sight() {
     let t = T::new().await;
     let h = t.group_with("h1", &[("CLAUDE.md", "- A\n")]).await;
-    let dir = t.dir.path().join(".claude-sync/groups/zed__team");
+    let dir = t.dir.path().join(".agent-sync/app/groups/zed__team");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("CLAUDE.md"), "- stale\n").unwrap();
     h.send(Command::SyncNow).await.unwrap();
@@ -5105,13 +5135,16 @@ async fn the_review_state_is_saved_only_after_the_copy_is_written() {
     let t = T::new().await;
     let h = t.group_with("h1", &[("CLAUDE.md", "- A\n")]).await;
     // a directory where the copy goes makes the write fail
-    let copy = t.dir.path().join(".claude-sync/groups/zed__team/CLAUDE.md");
+    let copy = t
+        .dir
+        .path()
+        .join(".agent-sync/app/groups/zed__team/CLAUDE.md");
     std::fs::create_dir_all(&copy).unwrap();
     let _ = h.send(Command::SyncNow).await;
     let db =
-        claude_sync_store::Db::open(&t.dir.path().join(".claude-sync/claude-sync.db")).unwrap();
+        agent_sync_store::Db::open(&t.dir.path().join(".agent-sync/app/agent-sync.db")).unwrap();
     assert!(
-        claude_sync_engine::traits::Store::read(&db, "review/zed/team")
+        agent_sync_engine::traits::Store::read(&db, "review/zed/team")
             .unwrap()
             .is_none_or(|b| b.is_empty())
     );
@@ -5134,7 +5167,7 @@ async fn a_renewed_sign_in_is_saved_and_refreshed_once() {
     )
     .await;
     let now = t.clock.load(Ordering::SeqCst);
-    let old = claude_sync_github::Tokens {
+    let old = agent_sync_github::Tokens {
         access_token: "tok".into(),
         refresh_token: Some("r1".into()),
         expires_at: Some(now + 3600),
@@ -5157,6 +5190,6 @@ async fn a_renewed_sign_in_is_saved_and_refreshed_once() {
         .filter(|r| r.url.path() == "/login/oauth/access_token")
         .count();
     assert_eq!(posts, 1);
-    let saved = claude_sync_github::Tokens::from_secret(&t.secrets.get("ann").unwrap().unwrap());
+    let saved = agent_sync_github::Tokens::from_secret(&t.secrets.get("ann").unwrap().unwrap());
     assert_eq!(saved.refresh_token.as_deref(), Some("r2"));
 }

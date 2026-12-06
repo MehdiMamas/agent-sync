@@ -1,12 +1,26 @@
-//! Group repo files: `claude-sync.json`, `settings.shared.json`, `changes/before-now.json`.
+//! Group repo files: `agent-sync.json`, `settings.shared.json`, `changes/before-now.json`.
 use super::{Doc, FormatError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub const FILE: &str = "claude-sync.json";
+pub const FILE: &str = "agent-sync.json";
+/// What v2.2.4 wrote: a repo that has it (and no new file) is still a group.
+pub const OLD_FILE: &str = "claude-sync.json";
 pub const SCHEMA: u32 = 1;
-pub const TOPIC: &str = "claude-sync-group";
+pub const TOPIC: &str = "agent-sync-group";
+/// The topic v2.2.4 put on a group repo; still recognised.
+pub const OLD_TOPIC: &str = "claude-sync-group";
+
+/// Whether a repo's topics mark it as a group.
+pub fn has_topic(topics: &[String]) -> bool {
+    topics.iter().any(|t| t == TOPIC || t == OLD_TOPIC)
+}
+
+/// The group file among a repo's files: the new name, else the old one.
+pub fn find<V>(files: &BTreeMap<String, V>) -> Option<&V> {
+    files.get(FILE).or_else(|| files.get(OLD_FILE))
+}
 pub const SHARED_SETTINGS: &str = "settings.shared.json";
 pub const SCHEDULES: &str = "schedules.json";
 pub const CHANGE_NOTES_PATH: &str = "changes/before-now.json";
@@ -54,7 +68,7 @@ impl Default for SyncFlags {
     }
 }
 
-/// `claude-sync.json`. Keys not listed (v2 `host`, `topics`, newer ones) stay in the file.
+/// `agent-sync.json`. Keys not listed (v2 `host`, `topics`, newer ones) stay in the file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupFile {
     pub schema: u32,

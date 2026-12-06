@@ -1,8 +1,8 @@
 //! The headless sign-in: `{login, tokens}` in `<state>/token`, mode 0600, the same JSON as v1.
 //! It plugs into the actions as a `SecretStore`, so the engine never knows it is not a keychain.
-use claude_sync_actions::Core;
-use claude_sync_github::secrets::{file_delete, file_load, file_save, Saved, SecretStore, Tokens};
-use claude_sync_github::Result;
+use agent_sync_actions::Core;
+use agent_sync_github::secrets::{file_delete, file_load, file_save, Saved, SecretStore, Tokens};
+use agent_sync_github::Result;
 use std::path::PathBuf;
 
 const CURRENT: &str = "@current";
@@ -66,15 +66,14 @@ impl SecretStore for MemSecrets {
     }
 }
 
-/// Debug builds only: `CLAUDE_SYNC_DEV_TOKEN` signs in with that token, held in memory
+/// Debug builds only: `AGENT_SYNC_DEV_TOKEN` signs in with that token, held in memory
 /// (never the keychain, never the token file; sign-out leaves them alone), as v1's app.
 pub fn dev_token() -> Option<String> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    std::env::var("CLAUDE_SYNC_DEV_TOKEN")
-        .ok()
-        .map(|t| t.trim().to_string())
+    agent_sync_fs::compat::env_var("AGENT_SYNC_DEV_TOKEN", "CLAUDE_SYNC_DEV_TOKEN")
+        .map(|t| t.to_string_lossy().trim().to_string())
         .filter(|t| !t.is_empty())
 }
 
@@ -85,7 +84,7 @@ pub fn dev_sign_in(core: &mut Core, token: Option<String>) -> bool {
     };
     let ok = core.recover_sign_in(&t);
     if !ok {
-        tracing::warn!("CLAUDE_SYNC_DEV_TOKEN was not accepted");
+        tracing::warn!("AGENT_SYNC_DEV_TOKEN was not accepted");
     }
     ok
 }
@@ -93,7 +92,7 @@ pub fn dev_sign_in(core: &mut Core, token: Option<String>) -> bool {
 /// `gh auth token` (argument list, no shell, no console window): the token of the `gh`
 /// sign-in, or `None` when gh is missing or signed out. As v1.
 pub fn gh_token() -> Option<String> {
-    let mut cmd = claude_sync_fs::command("gh");
+    let mut cmd = agent_sync_fs::command("gh");
     cmd.args(["auth", "token"]);
     let out = cmd.output().ok()?;
     let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -108,7 +107,7 @@ pub fn recover(core: &mut Core, gh: impl FnOnce() -> Option<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use claude_sync_github::secrets::{delete, load, save};
+    use agent_sync_github::secrets::{delete, load, save};
     use std::cell::Cell;
 
     #[test]
@@ -119,7 +118,7 @@ mod tests {
             ..crate::Ctx::cli()
         };
         let mut core = Core::open(crate::run::env(&ctx).unwrap()).unwrap();
-        core.handle(claude_sync_actions::Command::SignOut).unwrap();
+        core.handle(agent_sync_actions::Command::SignOut).unwrap();
         let asked = Cell::new(false);
         let fake_gh = || {
             asked.set(true);
@@ -166,13 +165,13 @@ mod tests {
             .await;
         tokio::task::spawn_blocking(move || {
             let h = tempfile::tempdir().unwrap();
-            let mut cfg = claude_sync_github::Config::github();
+            let mut cfg = agent_sync_github::Config::github();
             cfg.api = server.uri();
             let ctx = crate::Ctx {
                 home: Some(h.path().to_path_buf()),
                 cfg: Some(cfg),
                 // a keychain that must never be touched
-                secrets: Some(claude_sync_actions::Secrets(std::sync::Arc::new(Untouched))),
+                secrets: Some(agent_sync_actions::Secrets(std::sync::Arc::new(Untouched))),
                 ..crate::Ctx::cli()
             };
             let env = crate::run::env_in_dev(&ctx, true).unwrap();
@@ -181,7 +180,7 @@ mod tests {
             assert!(!dev_sign_in(&mut core, None));
             assert!(dev_sign_in(&mut core, Some("gho_dev".into())));
             assert_eq!(core.snapshot().login.as_deref(), Some("ann"));
-            assert!(!h.path().join(".claude-sync/token").exists());
+            assert!(!h.path().join(".agent-sync/app/token").exists());
             // a second call with someone signed in does nothing
             assert!(!dev_sign_in(&mut core, Some("gho_dev".into())));
         })
@@ -192,19 +191,13 @@ mod tests {
     struct Untouched;
     impl SecretStore for Untouched {
         fn get(&self, _: &str) -> Result<Option<String>> {
-            Err(claude_sync_github::Error::Invalid(
-                "keychain touched".into(),
-            ))
+            Err(agent_sync_github::Error::Invalid("keychain touched".into()))
         }
         fn set(&self, _: &str, _: &str) -> Result<()> {
-            Err(claude_sync_github::Error::Invalid(
-                "keychain touched".into(),
-            ))
+            Err(agent_sync_github::Error::Invalid("keychain touched".into()))
         }
         fn delete(&self, _: &str) -> Result<()> {
-            Err(claude_sync_github::Error::Invalid(
-                "keychain touched".into(),
-            ))
+            Err(agent_sync_github::Error::Invalid("keychain touched".into()))
         }
     }
 }

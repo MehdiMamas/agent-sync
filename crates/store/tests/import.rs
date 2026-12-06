@@ -1,6 +1,6 @@
 //! `import_v1` against a fixture v1 state folder that holds every v1 file (sample data only).
-use claude_sync_engine::traits::Store;
-use claude_sync_store::{classify, import_v1, Class, DaemonLockHeld, Db, Outcome, RequestRow};
+use agent_sync_engine::traits::Store;
+use agent_sync_store::{classify, import_v1, Class, DaemonLockHeld, Db, Outcome, RequestRow};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -56,7 +56,7 @@ impl Home {
     fn db(&self) -> Db {
         Db::open(&self.dir.path().join("sync/store.db")).unwrap()
     }
-    fn import(&self, db: &Db) -> claude_sync_store::Report {
+    fn import(&self, db: &Db) -> agent_sync_store::Report {
         match import_v1(db, &self.sync(), &self.claude(), &DaemonLockHeld::claim()).unwrap() {
             Outcome::Done(r) => r,
             Outcome::AlreadyDone => panic!("ran before"),
@@ -209,7 +209,7 @@ fn imports_every_v1_file_into_the_tables() {
             [
                 "3",
                 "update",
-                "claude-sync 0.1.27 is ready",
+                "agent-sync 0.1.27 is ready",
                 "0",
                 "Update ready",
                 "1790000300",
@@ -512,7 +512,7 @@ fn reopening_keeps_data_and_a_newer_schema_is_refused() {
         .pragma_update(None, "user_version", 99)
         .unwrap();
     let e = Db::open(&p).err().unwrap().to_string();
-    assert!(e.contains("99") && e.contains("update claude-sync"), "{e}");
+    assert!(e.contains("99") && e.contains("update agent-sync"), "{e}");
 }
 
 #[test]
@@ -542,7 +542,7 @@ fn request_counts_are_added_per_flush() {
 
 #[test]
 fn v1_review_state_becomes_the_v2_review_state() {
-    use claude_sync_engine::review::ReviewState;
+    use agent_sync_engine::review::ReviewState;
     let h = Home::new();
     let db = h.db();
     h.import(&db);

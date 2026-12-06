@@ -1,5 +1,5 @@
 {
-  "name": "claude-sync-repo",
+  "name": "agent-sync-repo",
   "private": true,
   "description": "Repo tooling only: git hooks (lefthook.yml).",
   "scripts": {

@@ -25,7 +25,7 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "ClaudeSyncNotificationDelegate"]
+    #[name = "AgentSyncNotificationDelegate"]
     #[ivars = ()]
     struct Delegate;
 
@@ -150,5 +150,5 @@ fn uuid_like() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    format!("claude-sync-{t}-{}", N.fetch_add(1, Ordering::Relaxed))
+    format!("agent-sync-{t}-{}", N.fetch_add(1, Ordering::Relaxed))
 }

@@ -41,7 +41,10 @@ pub fn watch(
                 .iter()
                 // a folder's own event (macOS replays a just-made one) is no edit; its files report
                 .any(|e| {
-                    !e.path.to_string_lossy().contains(".claude-sync-tmp-") && !e.path.is_dir()
+                    let p = e.path.to_string_lossy();
+                    !p.contains(".agent-sync-tmp-")
+                        && !p.contains(".claude-sync-tmp-")
+                        && !e.path.is_dir()
                 })
             {
                 on_change();
@@ -72,7 +75,7 @@ mod tests {
             let _ = tx.send(());
         })
         .unwrap();
-        std::fs::write(h.claude.join("skills/a/.SKILL.md.claude-sync-tmp-1"), "x").unwrap();
+        std::fs::write(h.claude.join("skills/a/.SKILL.md.agent-sync-tmp-1"), "x").unwrap();
         assert!(
             rx.recv_timeout(Duration::from_millis(600)).is_err(),
             "temp file must not trigger"

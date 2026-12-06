@@ -2,13 +2,13 @@ import { expect, test } from 'claude-code/testing'
 import { isPostShape, isRulesRemote, reason, rulesCheckoutPresent, ruleGuard, stampAgent } from './logic.ts'
 
 const home = '/Users/me'
-const checkout = '/Users/me/Projects/claude-sync-data'
+const checkout = '/Users/me/Projects/agent-sync-data'
 const REASON = reason(checkout)
 const g = (tool: string, input: Record<string, unknown>, allowedCwd = false) => ruleGuard({ tool, input, home, allowedCwd, checkout })
 
 test('remote check', () => {
-  expect(isRulesRemote('https://github.com/MehdiMamas/claude-sync-data.git\n')).toBe(true)
-  expect(isRulesRemote('git@github.com:MehdiMamas/claude-sync.git')).toBe(true)
+  expect(isRulesRemote('https://github.com/MehdiMamas/agent-sync-data.git\n')).toBe(true)
+  expect(isRulesRemote('git@github.com:MehdiMamas/agent-sync.git')).toBe(true)
   expect(isRulesRemote('git@github.com:MehdiMamas/agent-sync-data.git')).toBe(true)
   expect(isRulesRemote('https://github.com/MehdiMamas/other.git')).toBe(false)
 })
@@ -17,15 +17,21 @@ test('refuses edits to global CLAUDE.md', () => {
   expect(g('NotebookEdit', { notebook_path: '/Users/me/.claude/CLAUDE.md' })).toBe(REASON)
   expect(g('Edit', { file_path: '~/.claude/CLAUDE.md' })).toBe(REASON)
 })
-test('refuses claude-sync rule files and personal clones', () => {
+test('refuses the rule files and personal clones of both names (the old claude-sync ones too)', () => {
   expect(g('Edit', { file_path: '/Users/me/.claude-sync/groups/x/CLAUDE.md' })).toBe(REASON)
-  expect(g('Write', { file_path: '/Users/me/.claude-sync/personal/rules.md' })).toBe(REASON)
-  expect(g('Edit', { file_path: '/Users/me/.claude-sync/a/AGENTS.md' })).toBe(REASON)
   expect(g('Edit', { file_path: '/Users/me/x/claude-sync-personal/p/rules.md' })).toBe(REASON)
+  expect(g('Bash', { command: 'cd ~/.claude-sync/claude-sync-personal && git push' })).toBe(REASON)
+})
+
+test('refuses agent-sync rule files and personal clones', () => {
+  expect(g('Edit', { file_path: '/Users/me/.agent-sync/groups/x/CLAUDE.md' })).toBe(REASON)
+  expect(g('Write', { file_path: '/Users/me/.agent-sync/personal/rules.md' })).toBe(REASON)
+  expect(g('Edit', { file_path: '/Users/me/.agent-sync/a/AGENTS.md' })).toBe(REASON)
+  expect(g('Edit', { file_path: '/Users/me/x/agent-sync-personal/p/rules.md' })).toBe(REASON)
 })
 test('refuses Bash writes to rule files', () => {
   for (const c of ['echo x >> ~/.claude/CLAUDE.md', 'sed -i "" s/a/b/ ~/.claude/CLAUDE.md', 'tee ~/.claude/CLAUDE.md', 'perl -pi -e 1 ~/.claude/CLAUDE.md',
-    "python3 -c \"open('/Users/me/.claude/CLAUDE.md','w')\"", 'mv a ~/.claude/CLAUDE.md', 'cp a ~/.claude-sync/groups/g/CLAUDE.md', 'cd ~/.claude-sync/claude-sync-personal && git push'])
+    "python3 -c \"open('/Users/me/.claude/CLAUDE.md','w')\"", 'mv a ~/.claude/CLAUDE.md', 'cp a ~/.agent-sync/groups/g/CLAUDE.md', 'cd ~/.agent-sync/agent-sync-personal && git push'])
     expect(g('Bash', { command: c })).toBe(REASON)
 })
 test('refuses Bash writes through a redirect, sed -i or cp onto a rule file', () => {
@@ -56,7 +62,7 @@ test('project CLAUDE.md, AGENTS.md, memory and other skills stay editable', () =
   expect(g('Edit', { file_path: '/Users/me/Projects/app/CLAUDE.md' })).toBeUndefined()
   expect(g('Edit', { file_path: '/Users/me/Projects/app/AGENTS.md' })).toBeUndefined()
   expect(g('Write', { file_path: '/Users/me/.claude/projects/-x/memory/MEMORY.md' })).toBeUndefined()
-  expect(g('Edit', { file_path: '/Users/me/.claude-sync/groups/x/settings.json' })).toBeUndefined()
+  expect(g('Edit', { file_path: '/Users/me/.agent-sync/groups/x/settings.json' })).toBeUndefined()
   expect(g('Skill', { skill: 'init' })).toBeUndefined()
   expect(g('Bash', { command: 'echo x > notes.txt' })).toBeUndefined()
 })
@@ -75,9 +81,9 @@ test('reason names the found path', () => {
   expect(reason('/x/rules')).not.toContain('~/Projects')
 })
 test('rulesCheckoutPresent', async () => {
-  const dir = '/Users/me/Projects/claude-sync-data'
-  expect(await rulesCheckoutPresent(home, () => false, () => 'https://github.com/MehdiMamas/claude-sync-data.git')).toBeUndefined()
-  expect(await rulesCheckoutPresent(home, (p) => p === dir, () => 'https://github.com/MehdiMamas/claude-sync-data.git')).toBe(dir)
+  const dir = '/Users/me/Projects/agent-sync-data'
+  expect(await rulesCheckoutPresent(home, () => false, () => 'https://github.com/MehdiMamas/agent-sync-data.git')).toBeUndefined()
+  expect(await rulesCheckoutPresent(home, (p) => p === dir, () => 'https://github.com/MehdiMamas/agent-sync-data.git')).toBe(dir)
   expect(await rulesCheckoutPresent(home, () => true, () => 'https://github.com/MehdiMamas/other.git')).toBeUndefined()
   expect(await rulesCheckoutPresent(home, () => true, () => undefined)).toBeUndefined()
 })

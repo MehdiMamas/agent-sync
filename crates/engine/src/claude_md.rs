@@ -46,7 +46,10 @@ pub fn compose_block(
 
 fn is_group_import(line: &str) -> bool {
     let l = line.trim().replace('\\', "/").to_ascii_lowercase();
-    l.starts_with('@') && l.contains("/.claude-sync/groups/") && l.ends_with("/claude.md")
+    // `~/.claude-sync/groups` is where v2.2.4 kept the copies; the new default is `~/.agent-sync/app`.
+    l.starts_with('@')
+        && (l.contains("/.agent-sync/app/groups/") || l.contains("/.claude-sync/groups/"))
+        && l.ends_with("/claude.md")
 }
 
 /// The user's own text: no block, no group imports, `\n` line ends. `None` if only blanks.

@@ -2,7 +2,7 @@
 //! held by a process that is not a live v2 daemon takes it for a v1 daemon: it waits for the
 //! v1 pass to end (`sync.lock`), stops the process and polls the lock, all within one bound.
 //! The process list and the kill go through [`Procs`], so tests never touch real processes.
-use claude_sync_fs::pass::SyncLock;
+use agent_sync_fs::pass::SyncLock;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -69,9 +69,9 @@ pub trait Procs: Send + Sync {
     fn list(&self) -> Vec<Proc>;
     /// SIGTERM on Unix, `TerminateProcess` on Windows.
     fn terminate(&self, pid: u32) -> bool;
-    /// A systemd user unit `claude-sync.service` is installed.
+    /// A systemd user unit `agent-sync.service` is installed.
     fn unit_installed(&self) -> bool;
-    /// `systemctl --user restart claude-sync`.
+    /// `systemctl --user restart agent-sync`.
     fn restart_unit(&self) -> bool;
 }
 
@@ -131,12 +131,12 @@ impl Procs for SystemProcs {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| std::env::home_dir().map(|h| h.join(".config")))
-            .is_some_and(|b| b.join("systemd/user/claude-sync.service").is_file())
+            .is_some_and(|b| b.join("systemd/user/agent-sync.service").is_file())
     }
 
     fn restart_unit(&self) -> bool {
-        claude_sync_fs::command("systemctl")
-            .args(["--user", "restart", "claude-sync"])
+        agent_sync_fs::command("systemctl")
+            .args(["--user", "restart", "agent-sync"])
             .status()
             .is_ok_and(|s| s.success())
     }
@@ -167,7 +167,7 @@ pub fn system() -> Arc<dyn Procs> {
 pub const WAIT: Duration = Duration::from_secs(30);
 pub const POLL: Duration = Duration::from_secs(1);
 
-/// `claude-sync-cli daemon`; on Windows the image may be `.exe`, and `update` may have
+/// `agent-sync-cli daemon`; on Windows the image may be `.exe`, and `update` may have
 /// renamed it to `.old`.
 fn is_v1_daemon(p: &Proc) -> bool {
     let Some(first) = p.cmd.first() else {
@@ -184,7 +184,7 @@ fn is_v1_daemon(p: &Proc) -> bool {
     {
         name = n.to_string();
     }
-    name == "claude-sync-cli" && p.cmd[1..].iter().any(|a| a == "daemon")
+    name == "agent-sync-cli" && p.cmd[1..].iter().any(|a| a == "daemon")
 }
 
 fn lock_free(state: &Path) -> bool {
@@ -306,7 +306,7 @@ pub(crate) mod fake {
             pid,
             same_user: true,
             cmd: vec![
-                "/home/ann/.local/bin/claude-sync-cli".into(),
+                "/home/ann/.local/bin/agent-sync-cli".into(),
                 "daemon".into(),
             ],
             exe: Some(exe.into()),
@@ -370,9 +370,9 @@ mod tests {
         other_user.same_user = false;
         let mut other_cmd = v1(4, "/x/old");
         other_cmd.cmd = vec!["vim".into(), "daemon".into()];
-        let mut win = v1(5, "C:/x/claude-sync-cli.exe.old");
+        let mut win = v1(5, "C:/x/agent-sync-cli.exe.old");
         win.cmd = vec![
-            "C:\\Users\\Ann\\claude-sync-cli.exe.old".into(),
+            "C:\\Users\\Ann\\agent-sync-cli.exe.old".into(),
             "daemon".into(),
         ];
         let fake = FakeProcs {
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn hold_lock_child() {
         // Run only as the child of `sigterm_frees_the_lock_of_a_real_process`.
-        let Some(p) = std::env::var_os("CLAUDE_SYNC_TEST_HOLD") else {
+        let Some(p) = std::env::var_os("AGENT_SYNC_TEST_HOLD") else {
             return;
         };
         let f = File::create(p).unwrap();
@@ -444,9 +444,9 @@ mod tests {
     #[test]
     fn sigterm_frees_the_lock_of_a_real_process() {
         let d = tempfile::tempdir().unwrap();
-        let mut child = claude_sync_fs::command(std::env::current_exe().unwrap())
+        let mut child = agent_sync_fs::command(std::env::current_exe().unwrap())
             .args(["--exact", "handover::tests::hold_lock_child", "--nocapture"])
-            .env("CLAUDE_SYNC_TEST_HOLD", d.path().join("daemon.lock"))
+            .env("AGENT_SYNC_TEST_HOLD", d.path().join("daemon.lock"))
             .spawn()
             .unwrap();
         let t = Instant::now();

@@ -17,7 +17,7 @@ const repoWith = remote => {
 
   return d
 }
-const fakeEnv = (dir, cache = tmp()) => ({ ...process.env, CLAUDE_SYNC_PERSONAL_DIR: dir, CLAUDE_PERSONAL_RULES_CACHE_DIR: cache })
+const fakeEnv = (dir, cache = tmp()) => ({ ...process.env, AGENT_SYNC_PERSONAL_DIR: dir, CLAUDE_PERSONAL_RULES_CACHE_DIR: cache })
 const runHook = (cwd, env) => spawnSync('node', [hook], { input: JSON.stringify({ cwd }), env, encoding: 'utf8' })
 
 test('parseRemote handles https, ssh and non-github', () => {
@@ -27,8 +27,12 @@ test('parseRemote handles https, ssh and non-github', () => {
   assert.equal(parseRemote('https://gitlab.com/o/n.git'), null)
 })
 
-test('CLAUDE_SYNC_PERSONAL_DIR overrides the default', () => {
-  assert.equal(personalDir({ CLAUDE_SYNC_PERSONAL_DIR: '/x/y' }), '/x/y')
+test('the old CLAUDE_SYNC_PERSONAL_DIR still works when the new one is unset', () => {
+  assert.equal(personalDir({ CLAUDE_SYNC_PERSONAL_DIR: '/x/old' }), '/x/old')
+})
+
+test('AGENT_SYNC_PERSONAL_DIR overrides the default', () => {
+  assert.equal(personalDir({ AGENT_SYNC_PERSONAL_DIR: '/x/y' }), '/x/y')
   assert.match(personalDir({}), /\.claude[/\\]personal-state$/)
 })
 

@@ -1,26 +1,28 @@
 [package]
-name = "claude-sync-app"
-description = "claude-sync desktop app"
+name = "agent-sync-app"
+description = "agent-sync desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
 [[bin]]
-name = "claude-sync"
+name = "agent-sync"
 path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-claude-sync-actions = { path = "../../crates/actions" }
-claude-sync-cli = { path = "../../crates/cli" }
-claude-sync-fs = { path = "../../crates/fs" }
-claude-sync-github = { path = "../../crates/github" }
+agent-sync-actions = { path = "../../crates/actions" }
+agent-sync-cli = { path = "../../crates/cli" }
+agent-sync-fs = { path = "../../crates/fs" }
+agent-sync-github = { path = "../../crates/github" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
+# the same version the plugin uses; names the v2.2.4 login item so it can be removed
+auto-launch = "0.6"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"

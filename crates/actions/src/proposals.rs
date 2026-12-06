@@ -5,10 +5,10 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{Event, ProposalFile, ProposalView};
 use crate::msg;
-use claude_sync_engine::plan::FileSet;
-use claude_sync_engine::traits::Remote;
-use claude_sync_github::api::Pull;
-use claude_sync_github::Error as GhError;
+use agent_sync_engine::plan::FileSet;
+use agent_sync_engine::traits::Remote;
+use agent_sync_github::api::Pull;
+use agent_sync_github::Error as GhError;
 use serde_json::json;
 use std::collections::BTreeMap;
 
