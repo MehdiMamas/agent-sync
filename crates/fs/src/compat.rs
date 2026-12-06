@@ -163,14 +163,23 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Every file of `a` is in `b` with the same bytes (read whole: state files are small).
+fn digest(p: &Path) -> std::io::Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(p)?, &mut h)?;
+    Ok(h.finalize().into())
+}
+
+/// Every file of `a` is in `b` with the same bytes (length first, then a streamed hash).
 fn same_tree(a: &Path, b: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(a)? {
         let entry = entry?;
         let other = b.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             same_tree(&entry.path(), &other)?;
-        } else if std::fs::read(&other)? != std::fs::read(entry.path())? {
+        } else if std::fs::metadata(&other)?.len() != entry.metadata()?.len()
+            || digest(&other)? != digest(&entry.path())?
+        {
             return Err(std::io::Error::other("the copy differs from the original"));
         }
     }

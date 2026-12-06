@@ -209,7 +209,10 @@ fn migrate_login_item(h: &Handle) {
     if h.snapshot().start_at_login != Some(true) || cfg!(debug_assertions) {
         return;
     }
-    let Ok(exe) = std::env::current_exe() else {
+    let Some(exe) = std::env::var_os(RENAMED_EXE)
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())
+    else {
         return;
     };
     let item = |name: &str| {
@@ -233,8 +236,40 @@ fn migrate_login_item(h: &Handle) {
     }
 }
 
+/// A start that cannot go on has no window to say so: write the reason to a file in the home
+/// folder and show it in the system's own dialog (best effort; unverified on Windows and Linux).
+fn tell_user(msg: &str) {
+    eprintln!("agent-sync: {msg}");
+    let text = format!("agent-sync cannot start.\n\n{msg}\n");
+    if let Some(h) = std::env::home_dir() {
+        let _ = std::fs::write(h.join("agent-sync-start-error.txt"), &text);
+    }
+    let plain = text.replace(['"', '\'', '\\'], "");
+    let _ = if cfg!(target_os = "macos") {
+        agent_sync_fs::command("osascript")
+            .args([
+                "-e",
+                &format!(
+                    "display dialog \"{}\" buttons {{\"OK\"}}",
+                    plain.replace('\n', " ")
+                ),
+            ])
+            .status()
+    } else if cfg!(windows) {
+        agent_sync_fs::command("powershell")
+            .args(["-NoProfile", "-Command", &format!("Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('{}')", plain.replace('\n', " "))])
+            .status()
+    } else {
+        agent_sync_fs::command("zenity")
+            .args(["--error", "--text", &plain])
+            .status()
+    };
+}
+
 /// Set for the program started again from the renamed bundle.
 const BUNDLE_RENAMED: &str = "AGENT_SYNC_BUNDLE_RENAMED";
+/// Where the program is after a rename whose restart failed (this process's own path is gone).
+const RENAMED_EXE: &str = "AGENT_SYNC_RENAMED_EXE";
 
 /// macOS: the updater fills the bundle it runs from, so after v2.2.4 updates itself the app is
 /// still `claude-sync.app`. Rename it to `agent-sync.app` (when that name is free and the folder
@@ -256,11 +291,15 @@ fn rename_bundle() {
         return;
     }
     let again = agent_sync_fs::compat::in_bundle(&exe, &old, &new);
-    let err = agent_sync_fs::command(again)
+    let err = agent_sync_fs::command(&again)
         .args(std::env::args_os().skip(1))
         .env(BUNDLE_RENAMED, "1")
         .exec();
+    // Not started again: this process still runs from the old, vanished path. Go on from the
+    // renamed one so the login item is never written with the old path.
     eprintln!("agent-sync: renamed the app, but cannot start it again: {err}");
+    std::env::set_var(BUNDLE_RENAMED, "1");
+    std::env::set_var(RENAMED_EXE, &again);
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -367,10 +406,21 @@ fn main() {
     rename_bundle();
     let background = args.iter().any(|a| a == BACKGROUND);
     // before anything opens the state folder: the rename from claude-sync moves it
+    // The v2.2.4 updater restarts the app while the old process may still hold the old folder
+    // for a moment: wait for it to go (at most 10 s) before the move is refused.
+    if let Some(h) = std::env::home_dir() {
+        let old = agent_sync_fs::compat::old_state(&h);
+        for _ in 0..20 {
+            if agent_sync_cli::daemon::live_owner(&old).is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
     let moved = match agent_sync_cli::migrate_files(None) {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("agent-sync: {e}");
+            tell_user(&e);
             std::process::exit(1);
         }
     };

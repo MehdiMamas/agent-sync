@@ -153,3 +153,13 @@ fn an_updated_mac_bundle_still_called_claude_sync_app_gets_the_new_name() {
     assert!(bundle_rename(ok, |_| false).is_none());
     assert!(bundle_rename(Path::new("/usr/local/bin/claude-sync"), |_| false).is_none());
 }
+
+#[test]
+fn a_renamed_bundle_is_not_renamed_again() {
+    let exe = Path::new("/Applications/claude-sync.app/Contents/MacOS/agent-sync");
+    let (old, new) = bundle_rename(exe, |_| false).unwrap();
+    let again = in_bundle(exe, &old, &new);
+    // started again from the new path, nothing is left to rename, so the restart cannot loop
+    assert!(bundle_rename(&again, |_| false).is_none());
+    assert!(bundle_rename(&again, |_| true).is_none());
+}

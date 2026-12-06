@@ -125,35 +125,58 @@ fn has_old_cron(table: &str) -> bool {
     table.lines().any(|l| l.trim_end().ends_with(OLD_CRON_MARK))
 }
 
-/// Move what v2.2.4 installed to the new names, at the daemon's start: the systemd unit and
-/// the crontab lines. Nothing to do (and nothing touched) once they are moved, so it can run
-/// at every start. The running daemon is not stopped: the old unit is disabled without `--now`.
-pub fn migrate_names() -> Result<Vec<String>, String> {
+/// Move what v2.2.4 installed to the new names: the systemd unit (written fresh, the old one
+/// stopped and removed, the new one started) and the crontab lines. Called by `update`, never
+/// from the daemon, so it never pulls a unit from under the process that runs in it. Best
+/// effort: a failure becomes a line starting with `warning:` and the next `update` or
+/// `service install` tries again; nothing to move means nothing touched.
+pub fn migrate_names(systemd: bool, exe: &Path) -> Vec<String> {
     let mut done = Vec::new();
     if cfg!(not(unix)) {
-        return Ok(done);
+        return done;
     }
-    let exe = exe()?;
-    if systemd_running() && unit_path(OLD_UNIT)?.exists() {
-        let path = unit_path(UNIT)?;
-        std::fs::create_dir_all(path.parent().ok_or("bad unit path")?)
-            .and_then(|_| std::fs::write(&path, unit_text(&exe)))
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-        run("systemctl", &["--user", "daemon-reload"])?;
-        run("systemctl", &["--user", "enable", UNIT])?;
-        let _ = run("systemctl", &["--user", "disable", OLD_UNIT]);
-        let old = unit_path(OLD_UNIT)?;
-        std::fs::remove_file(&old).map_err(|e| format!("cannot remove {}: {e}", old.display()))?;
-        let _ = run("systemctl", &["--user", "daemon-reload"]);
-        done.push(format!("moved {OLD_UNIT} to {UNIT}"));
+    if systemd && unit_path(OLD_UNIT).is_ok_and(|p| p.exists()) {
+        match install_unit(exe) {
+            Ok(_) => done.push(format!("moved {OLD_UNIT} to {UNIT} and started it")),
+            Err(e) => done.push(format!("warning: cannot move {OLD_UNIT}: {e}")),
+        }
     }
     if let Ok(table) = crontab_read() {
         if has_old_cron(&table) {
-            crontab_write(&merge_cron(&table, &exe))?;
-            done.push("renamed the crontab lines".into());
+            match crontab_write(&merge_cron(&table, exe)) {
+                Ok(()) => done.push("renamed the crontab lines".into()),
+                Err(e) => done.push(format!("warning: cannot rename the crontab lines: {e}")),
+            }
         }
     }
-    Ok(done)
+    done
+}
+
+/// Write the user unit, replace a v2.2.4 one, enable and start it.
+fn install_unit(exe: &Path) -> Result<String, String> {
+    // The old unit's daemon holds the lock, so it stops first; its file goes only after the new
+    // unit runs, so a failure in between leaves the old file for the next try.
+    let old = unit_path(OLD_UNIT)?;
+    if old.exists() {
+        let _ = run("systemctl", &["--user", "disable", "--now", OLD_UNIT]);
+    }
+    let path = unit_path(UNIT)?;
+    std::fs::create_dir_all(path.parent().ok_or("bad unit path")?)
+        .and_then(|_| std::fs::write(&path, unit_text(exe)))
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    run("systemctl", &["--user", "daemon-reload"])?;
+    run("systemctl", &["--user", "enable", "--now", UNIT])?;
+    if old.exists() {
+        std::fs::remove_file(&old).map_err(|e| format!("cannot remove {}: {e}", old.display()))?;
+        let _ = run("systemctl", &["--user", "daemon-reload"]);
+    }
+    let mut msg = format!("Installed {} and started it.", path.display());
+    // Without lingering a user service stops at logout and starts only at login.
+    let user = std::env::var("USER").unwrap_or_default();
+    if !user.is_empty() && run("loginctl", &["enable-linger", &user]).is_err() {
+        msg.push_str("\nIt runs while you are logged in. To keep it running after logout and start it at boot, run once: sudo loginctl enable-linger $USER");
+    }
+    Ok(msg)
 }
 
 fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
@@ -238,22 +261,7 @@ pub fn install() -> Result<String, String> {
     }
     let exe = exe()?;
     match detect() {
-        Mode::Systemd => {
-            remove_unit(OLD_UNIT)?;
-            let path = unit_path(UNIT)?;
-            std::fs::create_dir_all(path.parent().ok_or("bad unit path")?)
-                .and_then(|_| std::fs::write(&path, unit_text(&exe)))
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-            run("systemctl", &["--user", "daemon-reload"])?;
-            run("systemctl", &["--user", "enable", "--now", UNIT])?;
-            let mut msg = format!("Installed {} and started it.", path.display());
-            // Without lingering a user service stops at logout and starts only at login.
-            let user = std::env::var("USER").unwrap_or_default();
-            if !user.is_empty() && run("loginctl", &["enable-linger", &user]).is_err() {
-                msg.push_str("\nIt runs while you are logged in. To keep it running after logout and start it at boot, run once: sudo loginctl enable-linger $USER");
-            }
-            Ok(msg)
-        }
+        Mode::Systemd => install_unit(&exe),
         Mode::Cron => {
             crontab_write(&merge_cron(&crontab_read()?, &exe))?;
             // Cron starts it within 5 minutes; start it now too.

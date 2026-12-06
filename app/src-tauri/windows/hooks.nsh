@@ -33,10 +33,15 @@
       StrCpy $R1 $R1 "" 1
       StrCpy $R1 $R1 -1
     ${EndIf}
-    ${If} ${FileExists} "$R0"
-      ExecWait '"$R0" /S /UPDATE _?=$R1'
-      Delete "$R0"
-      RMDir "$R1"
+    ; an empty folder would make `_?=` run the uninstaller detached; a failed uninstall leaves
+    ; its files in place (nothing is deleted after it)
+    ${If} $R1 != ""
+    ${AndIf} ${FileExists} "$R0"
+      ExecWait '"$R0" /S /UPDATE _?=$R1' $0
+      ${If} $0 == 0
+        Delete "$R0"
+        RMDir "$R1"
+      ${EndIf}
     ${EndIf}
   ${EndIf}
   Delete "$SMPROGRAMS\claude-sync.lnk"

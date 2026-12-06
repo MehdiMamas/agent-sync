@@ -31,6 +31,8 @@ step "latest.json script" node --test scripts/test/make-latest-json.test.mjs
 step "cargo fmt --check" cargo fmt --all -- --check
 step "cargo clippy" cargo clippy --workspace --all-targets -- -D warnings
 step "cargo test" cargo test --workspace
+# The workspace build turns the keychain feature on for everyone; the release CLI has it off.
+step "cargo check -p agent-sync-cli (headless, as released)" cargo check -p agent-sync-cli
 if [ -f relay/package.json ]; then
   if [ ! -d relay/node_modules ]; then
     step "pnpm -C relay install" pnpm -C relay install --frozen-lockfile

@@ -180,6 +180,12 @@ pub fn migrate_keychain() -> Result<bool> {
     migrate(&Keychain, &OldKeychain)
 }
 
+/// Without the keychain feature (the headless CLI) there is no keychain item to move.
+#[cfg(not(feature = "keychain"))]
+pub fn migrate_keychain() -> Result<bool> {
+    Ok(false)
+}
+
 #[cfg(feature = "keychain")]
 impl SecretStore for Keychain {
     fn get(&self, account: &str) -> Result<Option<String>> {

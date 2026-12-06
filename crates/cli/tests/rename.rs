@@ -53,8 +53,10 @@ fn old_folder_keychain_item_and_ssh_file_arrive_under_the_new_names_signed_in_an
     let (old, new) = (Mem::default(), Mem::default());
     secrets::save(&old, "ann", &Tokens::plain("gho_k")).unwrap();
 
-    // the CLI start moves the folder and the ssh file; the app start moves the keychain item
-    assert_ne!(go(home, &["status"]), 2);
+    // the entry the CLI and the app both call moves the folder and the ssh file (the keychain
+    // item moves in the same call on a real run; here a memory store stands in for it)
+    let lines = agent_sync_cli::migrate_files(Some(home.to_path_buf())).unwrap();
+    assert!(!lines.is_empty());
     assert!(secrets::migrate(&new, &old).unwrap());
 
     let state = home.join(".agent-sync/app");
@@ -120,4 +122,29 @@ fn a_failed_move_creates_nothing_new_and_the_next_start_moves_the_data() {
         "data"
     );
     assert!(!home.join(".claude-sync").exists());
+}
+
+/// A v2.2.4 daemon still runs from the old folder: nothing moves, nothing is created, the
+/// error names the process, and the move happens once it is gone.
+#[test]
+fn a_live_daemon_in_the_old_folder_stops_the_move() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path();
+    write(&home.join(".claude-sync/note"), "data");
+    let me = agent_sync_actions::handover::own_owner("2.2.4");
+    write(
+        &home.join(".claude-sync/daemon.owner"),
+        &serde_json::to_string(&me).unwrap(),
+    );
+    let e = agent_sync_cli::migrate_files(Some(home.to_path_buf())).unwrap_err();
+    assert!(
+        e.contains(&me.pid.to_string()) && e.contains("nothing was changed"),
+        "{e}"
+    );
+    assert!(!home.join(".agent-sync").exists());
+    assert_eq!(go(home, &["status"]), 1);
+
+    std::fs::remove_file(home.join(".claude-sync/daemon.owner")).unwrap();
+    assert!(agent_sync_cli::migrate_files(Some(home.to_path_buf())).is_ok());
+    assert!(home.join(".agent-sync/app/note").exists());
 }
