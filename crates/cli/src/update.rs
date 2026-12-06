@@ -145,7 +145,7 @@ fn replace(archive: &[u8], name: &str, work: &Path, exe: &Path) -> Result<(), St
 
 /// A copy of `new` in place of `dest`, through a staged file in the same folder. Windows cannot
 /// overwrite a running program: the old file is moved aside (`.old`) first and put back on failure.
-fn put_binary(new: &Path, dest: &Path) -> Result<(), String> {
+pub(crate) fn put_binary(new: &Path, dest: &Path) -> Result<(), String> {
     let staged = dest.with_extension("new");
     std::fs::copy(new, &staged).map_err(|e| e.to_string())?;
     #[cfg(unix)]

@@ -41,9 +41,10 @@
       ${If} $0 == 0
         Delete "$R0"
         RMDir "$R1"
+        ; only after a good uninstall: the old app is gone, so its shortcuts are dead
+        Delete "$SMPROGRAMS\claude-sync.lnk"
+        Delete "$DESKTOP\claude-sync.lnk"
       ${EndIf}
     ${EndIf}
   ${EndIf}
-  Delete "$SMPROGRAMS\claude-sync.lnk"
-  Delete "$DESKTOP\claude-sync.lnk"
 !macroend

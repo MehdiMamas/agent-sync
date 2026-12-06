@@ -125,58 +125,133 @@ fn has_old_cron(table: &str) -> bool {
     table.lines().any(|l| l.trim_end().ends_with(OLD_CRON_MARK))
 }
 
-/// Move what v2.2.4 installed to the new names: the systemd unit (written fresh, the old one
-/// stopped and removed, the new one started) and the crontab lines. Called by `update`, never
-/// from the daemon, so it never pulls a unit from under the process that runs in it. Best
-/// effort: a failure becomes a line starting with `warning:` and the next `update` or
-/// `service install` tries again; nothing to move means nothing touched.
-pub fn migrate_names(systemd: bool, exe: &Path) -> Vec<String> {
-    let mut done = Vec::new();
-    if cfg!(not(unix)) {
-        return done;
-    }
-    if systemd && unit_path(OLD_UNIT).is_ok_and(|p| p.exists()) {
-        match install_unit(exe) {
-            Ok(_) => done.push(format!("moved {OLD_UNIT} to {UNIT} and started it")),
-            Err(e) => done.push(format!("warning: cannot move {OLD_UNIT}: {e}")),
-        }
-    }
-    if let Ok(table) = crontab_read() {
-        if has_old_cron(&table) {
-            match crontab_write(&merge_cron(&table, exe)) {
-                Ok(()) => done.push("renamed the crontab lines".into()),
-                Err(e) => done.push(format!("warning: cannot rename the crontab lines: {e}")),
-            }
-        }
-    }
-    done
+/// This process runs inside the v2.2.4 unit (Linux: the cgroup names it).
+pub fn inside_old_unit() -> bool {
+    std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|t| t.contains(OLD_UNIT))
 }
 
-/// Write the user unit, replace a v2.2.4 one, enable and start it.
-fn install_unit(exe: &Path) -> Result<String, String> {
-    // The old unit's daemon holds the lock, so it stops first; its file goes only after the new
-    // unit runs, so a failure in between leaves the old file for the next try.
-    let old = unit_path(OLD_UNIT)?;
-    if old.exists() {
-        let _ = run("systemctl", &["--user", "disable", "--now", OLD_UNIT]);
+/// After a v2.2.4 update the program may exist only as `claude-sync-cli`: keep a copy under the
+/// new name next to it and use that in a unit or cron line; the current path when the copy fails.
+fn stable_exe(exe: &Path) -> PathBuf {
+    let stem = exe.file_stem().and_then(|s| s.to_str());
+    if stem != Some("claude-sync-cli") {
+        return exe.to_path_buf();
     }
+    let new = exe.with_file_name(match exe.extension() {
+        Some(e) => format!("agent-sync-cli.{}", e.to_string_lossy()),
+        None => "agent-sync-cli".into(),
+    });
+    if new.exists() || crate::update::put_binary(exe, &new).is_ok() {
+        new
+    } else {
+        exe.to_path_buf()
+    }
+}
+
+/// What a `move_unit` that worked did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Moved {
+    /// Written and running under `agent-sync.service`; for a daemon that ran in the old unit
+    /// this means it must end now (the new unit's daemon has the lock).
+    Done(String),
+}
+
+/// Put the daemon under `agent-sync.service` and retire a v2.2.4 `claude-sync.service`, in an
+/// order that never leaves the machine without a running unit:
+/// 1. write and enable the new unit (a failure removes it again; the old one was not touched);
+/// 2. `inside_old` false: stop the old unit, which frees the lock; `inside_old` true: this process
+///    is that unit's daemon, so it is never stopped from here and ends after the call;
+/// 3. start the new unit and wait (a failure is the rollback signal: disable and remove the new
+///    unit, start the old one again if it was stopped);
+/// 4. only now disable (not stop) the old unit and delete its file; failures here are only
+///    warnings, the next start finishes the job.
+pub fn move_unit(exe: &Path, inside_old: bool) -> Result<Moved, String> {
+    let exe = stable_exe(exe);
+    let old = unit_path(OLD_UNIT)?;
+    let have_old = old.exists();
     let path = unit_path(UNIT)?;
+    let had_new = path.exists();
+    let sc = |args: &[&str]| run("systemctl", &[&["--user"], args].concat());
+    let undo_new = || {
+        let _ = sc(&["disable", UNIT]);
+        if !had_new {
+            let _ = std::fs::remove_file(&path);
+        }
+        let _ = sc(&["daemon-reload"]);
+    };
     std::fs::create_dir_all(path.parent().ok_or("bad unit path")?)
-        .and_then(|_| std::fs::write(&path, unit_text(exe)))
+        .and_then(|_| std::fs::write(&path, unit_text(&exe)))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    run("systemctl", &["--user", "daemon-reload"])?;
-    run("systemctl", &["--user", "enable", "--now", UNIT])?;
-    if old.exists() {
-        std::fs::remove_file(&old).map_err(|e| format!("cannot remove {}: {e}", old.display()))?;
-        let _ = run("systemctl", &["--user", "daemon-reload"]);
+    let enabled = sc(&["daemon-reload"]).and_then(|_| sc(&["enable", UNIT]));
+    if let Err(e) = enabled {
+        if !had_new {
+            let _ = std::fs::remove_file(&path);
+        }
+        let _ = sc(&["daemon-reload"]);
+        return Err(e);
+    }
+    let stopped = have_old && !inside_old;
+    if stopped {
+        let _ = sc(&["stop", OLD_UNIT]);
+    }
+    if let Err(e) = sc(&["start", UNIT]) {
+        undo_new();
+        if stopped {
+            let _ = sc(&["start", OLD_UNIT]);
+        }
+        return Err(e);
     }
     let mut msg = format!("Installed {} and started it.", path.display());
+    if have_old {
+        let gone = sc(&["disable", OLD_UNIT])
+            .and_then(|_| std::fs::remove_file(&old).map_err(|e| e.to_string()))
+            .and_then(|_| sc(&["daemon-reload"]));
+        match gone {
+            Ok(_) => msg.push_str(&format!("\n{OLD_UNIT} is removed.")),
+            Err(e) => msg.push_str(&format!(
+                "\nwarning: {OLD_UNIT} is not removed yet ({e}); the next start tries again."
+            )),
+        }
+    }
     // Without lingering a user service stops at logout and starts only at login.
     let user = std::env::var("USER").unwrap_or_default();
     if !user.is_empty() && run("loginctl", &["enable-linger", &user]).is_err() {
         msg.push_str("\nIt runs while you are logged in. To keep it running after logout and start it at boot, run once: sudo loginctl enable-linger $USER");
     }
-    Ok(msg)
+    Ok(Moved::Done(msg))
+}
+
+/// At the daemon's start, before it takes `daemon.lock`: move what v2.2.4 installed to the new
+/// names. Returns `(true, ..)` when this daemon ran in the old unit and the new unit now runs
+/// the daemon, so this process must end. A daemon started by hand, or already under the new
+/// unit, touches no unit. The crontab lines are rewritten whatever started it. Never an error:
+/// a failure is a `warning:` line, the daemon goes on as it is and the next start tries again.
+pub fn migrate_at_start(systemd: bool, inside_old: bool, exe: &Path) -> (bool, Vec<String>) {
+    let mut lines = Vec::new();
+    let mut handed = false;
+    if cfg!(not(unix)) {
+        return (false, lines);
+    }
+    if systemd && inside_old && unit_path(OLD_UNIT).is_ok_and(|p| p.exists()) {
+        match move_unit(exe, true) {
+            Ok(_) => {
+                handed = true;
+                lines.push(format!(
+                    "moved {OLD_UNIT} to {UNIT}; the new unit runs the daemon"
+                ));
+            }
+            Err(e) => lines.push(format!("warning: cannot move {OLD_UNIT}: {e}")),
+        }
+    }
+    if let Ok(table) = crontab_read() {
+        if has_old_cron(&table) {
+            match crontab_write(&merge_cron(&table, &stable_exe(exe))) {
+                Ok(()) => lines.push("renamed the crontab lines".into()),
+                Err(e) => lines.push(format!("warning: cannot rename the crontab lines: {e}")),
+            }
+        }
+    }
+    (handed, lines)
 }
 
 fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
@@ -261,7 +336,7 @@ pub fn install() -> Result<String, String> {
     }
     let exe = exe()?;
     match detect() {
-        Mode::Systemd => install_unit(&exe),
+        Mode::Systemd => move_unit(&exe, false).map(|Moved::Done(m)| m),
         Mode::Cron => {
             crontab_write(&merge_cron(&crontab_read()?, &exe))?;
             // Cron starts it within 5 minutes; start it now too.
@@ -324,9 +399,10 @@ pub fn remove() -> Result<String, String> {
 pub fn status() -> Result<String, String> {
     let mut lines = Vec::new();
     if systemd_running() {
-        let path = unit_path(UNIT)?;
+        let unit = installed_unit().unwrap_or(UNIT);
+        let path = unit_path(unit)?;
         if path.exists() {
-            let active = run("systemctl", &["--user", "is-active", UNIT])
+            let active = run("systemctl", &["--user", "is-active", unit])
                 .unwrap_or_else(|_| "inactive\n".into());
             lines.push(format!(
                 "systemd user unit {}: {}",

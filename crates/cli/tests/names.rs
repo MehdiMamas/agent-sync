@@ -1,10 +1,20 @@
-//! `service::migrate_names` against fake `systemctl`, `crontab` and `loginctl` programs on PATH.
-//! One test, because it sets process-wide environment variables.
+//! The move of the v2.2.4 systemd unit and crontab lines, against fake `systemctl`, `crontab`
+//! and `loginctl` programs on PATH. One test function, because it sets process-wide variables.
 #![cfg(unix)]
 
-use agent_sync_cli::service::migrate_names;
+use agent_sync_cli::service::{migrate_at_start, move_unit};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+struct Fake {
+    _d: tempfile::TempDir,
+    log: PathBuf,
+    fail: PathBuf,
+    tab: PathBuf,
+    writes: PathBuf,
+    old: PathBuf,
+    new: PathBuf,
+}
 
 fn shim(dir: &Path, name: &str, body: &str) {
     let p = dir.join(name);
@@ -12,23 +22,29 @@ fn shim(dir: &Path, name: &str, body: &str) {
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-#[test]
-fn old_unit_and_cron_move_once_and_a_failure_is_only_a_warning() {
+fn fake() -> Fake {
     let d = tempfile::tempdir().unwrap();
-    let bin = d.path().join("bin");
-    let cfg = d.path().join("cfg");
+    let p = d.path();
+    let (bin, cfg) = (p.join("bin"), p.join("cfg"));
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::create_dir_all(cfg.join("systemd/user")).unwrap();
-    let log = d.path().join("calls");
-    let tab = d.path().join("tab");
-    let fail = d.path().join("fail");
+    let f = Fake {
+        log: p.join("calls"),
+        fail: p.join("fail"),
+        tab: p.join("tab"),
+        writes: p.join("writes"),
+        old: cfg.join("systemd/user/claude-sync.service"),
+        new: cfg.join("systemd/user/agent-sync.service"),
+        _d: d,
+    };
+    // `fail` holds "<verb> <unit>" of the one call that exits 1
     shim(
         &bin,
         "systemctl",
         &format!(
-            "echo \"$@\" >> {}\n[ -e {} ] && [ \"$2\" = enable ] && exit 1\nexit 0",
-            log.display(),
-            fail.display()
+            "echo \"$@\" >> {}\n[ \"$(cat {} 2>/dev/null)\" = \"$2 $3\" ] && exit 1\nexit 0",
+            f.log.display(),
+            f.fail.display()
         ),
     );
     shim(&bin, "loginctl", "exit 0");
@@ -36,44 +52,105 @@ fn old_unit_and_cron_move_once_and_a_failure_is_only_a_warning() {
         &bin,
         "crontab",
         &format!(
-            "if [ \"$1\" = -l ]; then cat {t} 2>/dev/null; else cat > {t}; fi",
-            t = tab.display()
+            "if [ \"$1\" = -l ]; then cat {t} 2>/dev/null; else echo w >> {w}; cat > {t}; fi",
+            t = f.tab.display(),
+            w = f.writes.display()
         ),
     );
     std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display()));
     std::env::set_var("XDG_CONFIG_HOME", &cfg);
-    let old = cfg.join("systemd/user/claude-sync.service");
-    let new = cfg.join("systemd/user/agent-sync.service");
-    let exe = Path::new("/x/agent-sync-cli");
-    std::fs::write(&old, "old").unwrap();
+    std::fs::write(&f.old, "old").unwrap();
+    f
+}
+
+fn log(f: &Fake) -> Vec<String> {
+    std::fs::read_to_string(&f.log)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim_start_matches("--user ").to_string())
+        .collect()
+}
+
+fn at(l: &[String], what: &str) -> usize {
+    l.iter()
+        .position(|x| x == what)
+        .unwrap_or_else(|| panic!("{what} not in {l:?}"))
+}
+
+const EXE: &str = "/x/agent-sync-cli";
+
+#[test]
+fn the_unit_and_cron_move_without_ever_leaving_the_machine_with_no_unit() {
+    // handoff from inside the old unit: enable, start, then retire the old one; never stop it
+    let f = fake();
+    let (handed, lines) = migrate_at_start(true, true, Path::new(EXE));
+    let l = log(&f);
+    assert!(handed, "{lines:?} {l:?}");
+    assert!(at(&l, "enable agent-sync.service") < at(&l, "start agent-sync.service"));
+    assert!(at(&l, "start agent-sync.service") < at(&l, "disable claude-sync.service"));
+    assert!(
+        !l.iter()
+            .any(|x| x.starts_with("stop") || x.contains("--now")),
+        "{l:?}"
+    );
+    assert!(!f.old.exists() && f.new.exists());
+
+    // the start fails: the old unit is untouched, the new one is gone again, the daemon goes on
+    for verb in ["start agent-sync.service", "enable agent-sync.service"] {
+        let f = fake();
+        std::fs::write(&f.fail, verb).unwrap();
+        let (handed, lines) = migrate_at_start(true, true, Path::new(EXE));
+        let l = log(&f);
+        assert!(
+            !handed && lines.iter().any(|x| x.starts_with("warning:")),
+            "{lines:?}"
+        );
+        assert!(f.old.exists() && !f.new.exists(), "{verb}");
+        assert!(
+            !l.iter().any(|x| x == "disable claude-sync.service"),
+            "{l:?}"
+        );
+        if verb.starts_with("start") {
+            assert!(
+                l.contains(&"disable agent-sync.service".to_string()),
+                "{l:?}"
+            );
+        } else {
+            assert!(!l.iter().any(|x| x.starts_with("start")), "{l:?}");
+        }
+    }
+
+    // a daemon started by hand (not in the old unit) touches no unit
+    let f = fake();
+    let (handed, lines) = migrate_at_start(true, false, Path::new(EXE));
+    assert!(!handed && lines.is_empty() && log(&f).is_empty());
+    assert!(f.old.exists());
+
+    // `service install` from a terminal, the new unit will not start: the old one is stopped to
+    // free the lock, then started again, and its file stays
+    let f = fake();
+    std::fs::write(&f.fail, "start agent-sync.service").unwrap();
+    assert!(move_unit(Path::new(EXE), false).is_err());
+    let l = log(&f);
+    assert!(at(&l, "stop claude-sync.service") < at(&l, "start agent-sync.service"));
+    assert_eq!(l.last().unwrap(), "start claude-sync.service");
+    assert!(f.old.exists() && !f.new.exists());
+
+    // cron: old lines replaced, others kept, a second run writes nothing
+    let f = fake();
     std::fs::write(
-        &tab,
+        &f.tab,
         "@reboot '/x/claude-sync-cli' daemon # claude-sync\n0 3 * * * b.sh\n",
     )
     .unwrap();
-
-    // a failing systemctl: a warning, the old unit stays, cron still moves, nothing panics
-    std::fs::write(&fail, "").unwrap();
-    let lines = migrate_names(true, exe);
-    assert!(lines.iter().any(|l| l.starts_with("warning:")), "{lines:?}");
-    assert!(lines.iter().any(|l| l.contains("crontab")), "{lines:?}");
-    assert!(old.exists(), "the old unit stays until the new one runs");
-    std::fs::remove_file(&fail).unwrap();
-
-    // success: new unit written and started, old unit gone
-    std::fs::write(&tab, "@reboot x # claude-sync\n").unwrap();
-    let lines = migrate_names(true, exe);
-    assert!(!old.exists() && new.exists(), "{lines:?}");
-    assert!(lines.iter().any(|l| l.starts_with("moved")), "{lines:?}");
-    let calls = std::fs::read_to_string(&log).unwrap();
-    assert!(calls.contains("enable --now agent-sync.service"));
-    assert!(calls.contains("disable --now claude-sync.service"));
-    assert!(std::fs::read_to_string(&tab)
-        .unwrap()
-        .contains("# agent-sync"));
-
-    // second run: nothing to do, nothing called
-    let before = std::fs::read_to_string(&log).unwrap();
-    assert!(migrate_names(true, exe).is_empty());
-    assert_eq!(std::fs::read_to_string(&log).unwrap(), before);
+    let (_, lines) = migrate_at_start(false, false, Path::new(EXE));
+    assert!(lines.iter().any(|x| x.contains("crontab")));
+    let t = std::fs::read_to_string(&f.tab).unwrap();
+    assert!(
+        t.contains("0 3 * * * b.sh") && t.contains("# agent-sync") && !t.contains("# claude-sync")
+    );
+    let before = std::fs::read_to_string(&f.writes).unwrap();
+    let (_, lines) = migrate_at_start(false, false, Path::new(EXE));
+    assert!(lines.is_empty());
+    assert_eq!(std::fs::read_to_string(&f.writes).unwrap(), before);
 }

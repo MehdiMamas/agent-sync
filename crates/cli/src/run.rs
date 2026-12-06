@@ -213,6 +213,23 @@ pub(crate) fn execute(ctx: &Ctx, cmd: Cmd) -> Res {
         Cmd::Packs { cmd, group } => packs(ctx, cmd.unwrap_or(PacksCmd::List), group),
         Cmd::Review { cmd } => review(ctx, cmd),
         Cmd::Daemon => {
+            // Before the lock: a daemon that runs in the v2.2.4 unit hands over to the new one.
+            // Real runs only (tests pass a home): never touch the user's systemd from a test.
+            if ctx.home.is_none() {
+                if let Ok(exe) = std::env::current_exe() {
+                    let (handed, lines) = service::migrate_at_start(
+                        service::systemd_running(),
+                        service::inside_old_unit(),
+                        &exe,
+                    );
+                    for l in &lines {
+                        tracing::warn!("{l}");
+                    }
+                    if handed {
+                        return Ok(Out::done(lines.join("\n")));
+                    }
+                }
+            }
             let w = place(ctx)?;
             let line = daemon::run(&w.state(), ctx.version, env_in(ctx)?)?;
             Ok(Out::done(line))
@@ -897,16 +914,9 @@ fn update(ctx: &Ctx, check: bool) -> Res {
         &exe,
         &crate::update::updater_pubkey()?,
     )?;
-    // Real runs only (tests pass a home): never touch the user's systemd from a test.
-    let moved = if ctx.home.is_none() {
-        service::migrate_names(service::systemd_running(), &exe)
-    } else {
-        Vec::new()
-    };
-    let moved: String = moved.iter().map(|l| format!("\n{l}")).collect();
     Ok(Out::new(
         format!(
-            "Updated to {version}.{moved} A running daemon switches over at its next restart (`{}`).",
+            "Updated to {version}. A running daemon switches over at its next restart (`{}`).",
             service::restart_hint()
         ),
         json!({ "ok": true, "from": ctx.version, "to": version }),

@@ -250,7 +250,7 @@ fn tell_user(msg: &str) {
             .args([
                 "-e",
                 &format!(
-                    "display dialog \"{}\" buttons {{\"OK\"}}",
+                    "display dialog \"{}\" buttons {{\"OK\"}} giving up after 30",
                     plain.replace('\n', " ")
                 ),
             ])
@@ -261,7 +261,7 @@ fn tell_user(msg: &str) {
             .status()
     } else {
         agent_sync_fs::command("zenity")
-            .args(["--error", "--text", &plain])
+            .args(["--error", "--no-markup", "--text", &plain])
             .status()
     };
 }
@@ -424,6 +424,9 @@ fn main() {
             std::process::exit(1);
         }
     };
+    if let Some(h) = std::env::home_dir() {
+        let _ = std::fs::remove_file(h.join("agent-sync-start-error.txt"));
+    }
     let log = std::env::home_dir()
         .and_then(|h| agent_sync_fs::logging::init(&agent_sync_fs::Home::from_env(&h).state));
     for line in &moved {
