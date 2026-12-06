@@ -53,6 +53,10 @@ impl Core {
 
     /// Base files whose copy on disk differs or is gone: (path, local bytes).
     fn local_edits(&self, repo: &str) -> Result<Vec<(String, Option<Vec<u8>>)>> {
+        // the scheduled script writes this group's files now: its copy is not the member's edit
+        if self.script_group(repo) {
+            return Ok(vec![]);
+        }
         let base = self.base(repo)?;
         let disk = self.disk(repo);
         let mut out = vec![];

@@ -72,12 +72,20 @@ export function Groups(p: Props) {
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          gap: 16,
+        }}
+      >
         <div>
           <h1>Groups</h1>
           <p className="sub">Order decides which group wins when two set the same thing.</p>
         </div>
-        <div className="acts">
+        {/* one row: the buttons keep their width and the text beside them wraps instead */}
+        <div className="acts" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
           {snap.syncing && !loading ? (
             <span className="b">
               <Spin />
