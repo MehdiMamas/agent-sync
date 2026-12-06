@@ -44,6 +44,7 @@ impl Core {
     }
 
     pub(crate) fn run_pass(&self) -> Result<Event> {
+        self.runner_heal();
         let c = self.choices();
         let recs = self.db.groups()?;
         let remotes = recs

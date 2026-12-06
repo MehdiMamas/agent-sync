@@ -608,7 +608,9 @@ impl Core {
                         .current
                         .lock()
                         .is_ok_and(|c| c.as_deref() == Some(g.repo.as_str()));
+                let script = self.script_group(&g.repo);
                 GroupView {
+                    script,
                     name: gf
                         .as_ref()
                         .map(|f| f.name.clone())
@@ -616,7 +618,7 @@ impl Core {
                         .unwrap_or_else(|| g.repo.clone()),
                     host: g.repo.split('/').next().unwrap_or_default().to_string(),
                     is_host: g.host,
-                    status: if g.off || c.groups.get(&g.repo).is_some_and(|x| x.off) {
+                    status: if !script && (g.off || c.groups.get(&g.repo).is_some_and(|x| x.off)) {
                         GroupStatus::Off
                     } else if syncing {
                         GroupStatus::Syncing
@@ -965,12 +967,65 @@ mod tests {
         skills_ok(dir.path());
         round(&mut c);
         assert_eq!(notes(&c), [crate::runner::DONE]);
-        // done: nothing again, even if the person switches the group back on
+        // done: nothing again, and a group switched back on is put off by the next pass
         c.db.set_group_off(GROUP, false).unwrap();
         round(&mut c);
-        assert!(!off(&c, GROUP));
+        let _ = c.run_pass();
+        assert!(off(&c, GROUP));
         assert_eq!(notes(&c).len(), 1);
         assert_eq!(fake.installs().len(), 2);
+    }
+
+    fn block_written(dir: &std::path::Path) -> bool {
+        std::fs::read_to_string(dir.join(".claude/CLAUDE.md"))
+            .is_ok_and(|t| t.contains("claude-sync:begin"))
+    }
+
+    #[test]
+    fn after_the_move_turning_the_group_on_changes_nothing_and_writes_no_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut c, _fake) = runner_core(dir.path(), vec![]);
+        let _ = Store::write(&c.db, "runner/done", b"1");
+        for repo in [GROUP, "mehdimamas/agent-sync-data"] {
+            assert!(c.script_group(repo));
+        }
+        assert!(!c.script_group("zed/team"));
+        c.db.set_group_off(GROUP, true).unwrap();
+        // the person's own click
+        let ev = c.set_off(GROUP, false).unwrap();
+        assert!(matches!(ev, Event::Message(m) if m == crate::msg::script_group()));
+        assert!(off(&c, GROUP));
+        assert!(c.choices().groups.get(GROUP).is_none_or(|g| g.off));
+        // a synced "on" choice and an old "on" flag are healed by the next pass
+        c.db.set_group_off(GROUP, false).unwrap();
+        let mut ch = c.choices();
+        ch.group(GROUP, 5).off = false;
+        ch.save(&c.db).unwrap();
+        let _ = c.run_pass();
+        assert!(off(&c, GROUP));
+        assert!(!block_written(dir.path()));
+        // the data the window gets
+        let snap = c.snapshot();
+        let flag = |r: &str| snap.groups.iter().find(|g| g.repo == r).unwrap().script;
+        assert!(flag(GROUP) && !flag("zed/team"));
+        assert!(snap
+            .groups
+            .iter()
+            .all(|g| g.status != GroupStatus::Off || !g.script));
+    }
+
+    #[test]
+    fn before_the_move_is_done_the_group_turns_on_and_off_as_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut c, _fake) = runner_core(dir.path(), vec![]);
+        assert!(!c.script_group(GROUP));
+        c.set_off(GROUP, true).unwrap();
+        assert!(off(&c, GROUP));
+        c.set_off(GROUP, false).unwrap();
+        assert!(!off(&c, GROUP));
+        let _ = c.run_pass();
+        assert!(!off(&c, GROUP));
+        assert!(c.snapshot().groups.iter().all(|g| !g.script));
     }
 
     #[test]

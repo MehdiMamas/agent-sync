@@ -34,6 +34,7 @@ const group = (repo: string, over: Partial<GroupView> = {}): GroupView => ({
   syncing: false,
   failedAt: null,
   off: false,
+  script: false,
   pendingInvites: [],
   edits: [],
   ...over,

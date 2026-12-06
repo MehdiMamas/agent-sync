@@ -287,6 +287,7 @@ mod tests {
             syncing: false,
             failed_at: None,
             off,
+            script: false,
             pending_invites: vec![],
             edits: vec![],
         }

@@ -531,6 +531,19 @@ impl Core {
         }
     }
 
+    /// The move is done and this group is the one the scheduled script delivers.
+    pub(crate) fn script_group(&self, repo: &str) -> bool {
+        !self.text(K_DONE).is_empty() && GROUPS.contains(&repo.to_lowercase().as_str())
+    }
+
+    /// Every pass: after the move the app never delivers that group, whatever a saved or synced
+    /// choice says.
+    pub(crate) fn runner_heal(&self) {
+        if !self.text(K_DONE).is_empty() {
+            self.runner_off();
+        }
+    }
+
     fn runner_ok(&self) {
         let _ = Store::write(&self.db, K_BACKOFF, b"");
     }

@@ -116,13 +116,15 @@ export function GroupPage(c: Omit<Ctx, "g"> & { g: GroupView | undefined; leavin
         <p className="sub">
           <Chip kind={g.isHost ? "" : "n"}>{g.isHost ? "Host" : "Member"}</Chip>{" "}
           <Chip kind={kind}>{label}</Chip>{" "}
-          {g.off
-            ? "turned off on all your machines"
-            : `${g.isHost ? `${g.members.length} ${g.members.length === 1 ? "member" : "members"}` : `host ${g.host}`} · ${created ? "just created" : g.lastSync === null ? "not synced yet" : `last sync ${ago(g.lastSync, c.now)}`}`}
+          {g.script
+            ? "Kept up to date by the scheduled script on this computer."
+            : g.off
+              ? "turned off on all your machines"
+              : `${g.isHost ? `${g.members.length} ${g.members.length === 1 ? "member" : "members"}` : `host ${g.host}`} · ${created ? "just created" : g.lastSync === null ? "not synced yet" : `last sync ${ago(g.lastSync, c.now)}`}`}
         </p>
       </div>
       <div className="acts">
-        {g.off ? (
+        {g.off && !g.script ? (
           <button
             type="button"
             className="b p"
@@ -142,7 +144,7 @@ export function GroupPage(c: Omit<Ctx, "g"> & { g: GroupView | undefined; leavin
                 Sync now
               </button>
             )}
-            {g.isHost && !created && (
+            {g.isHost && !created && !g.script && (
               <button
                 type="button"
                 className="b"
@@ -163,7 +165,7 @@ export function GroupPage(c: Omit<Ctx, "g"> & { g: GroupView | undefined; leavin
       </div>
     </div>
   );
-  if (g.off) {
+  if (g.off && !g.script) {
     return (
       <>
         {head}

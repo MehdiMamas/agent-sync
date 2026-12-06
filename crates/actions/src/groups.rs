@@ -340,6 +340,9 @@ impl Core {
     }
 
     pub(crate) fn set_off(&mut self, repo: &str, off: bool) -> Result<Event> {
+        if self.script_group(repo) {
+            return Ok(Event::Message(msg::script_group()));
+        }
         self.db.set_group_off(repo, off)?;
         let ts = self.now() as u64 * 1000;
         let mut c = self.choices();
