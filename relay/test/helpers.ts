@@ -71,7 +71,7 @@ export const RELAY_TOKEN = "github_pat_" + "r".repeat(60);
 export function setEnv(extra: Record<string, string | undefined> = {}): void {
   const base: Record<string, string | undefined> = {
     RELAY_GITHUB_TOKEN: RELAY_TOKEN,
-    RELEASES_REPO: "MehdiMamas/claude-sync",
+    RELEASES_REPO: "MehdiMamas/agent-sync",
     FEEDBACK_REPO: undefined,
     FEEDBACK_ATTACHMENTS_REPO: undefined,
     BLOCKED_GITHUB_USERS: undefined,

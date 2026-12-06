@@ -5,14 +5,14 @@ import { GET as update, resetUpdateCache } from "../api/update.ts";
 import { resetAuthCache } from "../lib/auth.ts";
 import { type FetchMock, mockFetch, mockUser, RELAY_TOKEN, req, setEnv } from "./helpers.ts";
 
-const REPO = "/repos/MehdiMamas/claude-sync";
+const REPO = "/repos/MehdiMamas/agent-sync";
 const SIG_WIN = "dW50cnVzdGVkIGNvbW1lbnQ6IHdpbmRvd3M=";
 const SIG_MAC = "dW50cnVzdGVkIGNvbW1lbnQ6IG1hY29z";
 
 function release(tag: string, names: string[]) {
   return {
     tag_name: tag,
-    name: `claude-sync ${tag}`,
+    name: `agent-sync ${tag}`,
     body: "Fixes and polish.",
     draft: false,
     prerelease: false,
@@ -22,15 +22,15 @@ function release(tag: string, names: string[]) {
 }
 
 // Asset ids are 100 + index.
-const WIN_EXE = "claude-sync_0.3.0_windows_x86_64-setup.exe";
+const WIN_EXE = "agent-sync_0.3.0_windows_x86_64-setup.exe";
 const FULL = [
   WIN_EXE,
   `${WIN_EXE}.sig`,
-  "claude-sync_0.3.0_darwin_universal.app.tar.gz",
-  "claude-sync_0.3.0_darwin_universal.app.tar.gz.sig",
-  "claude-sync_0.3.0_darwin_universal.dmg",
-  "claude-sync_0.3.0_linux_x86_64.AppImage",
-  "claude-sync_0.3.0_linux_x86_64.AppImage.sig",
+  "agent-sync_0.3.0_darwin_universal.app.tar.gz",
+  "agent-sync_0.3.0_darwin_universal.app.tar.gz.sig",
+  "agent-sync_0.3.0_darwin_universal.dmg",
+  "agent-sync_0.3.0_linux_x86_64.AppImage",
+  "agent-sync_0.3.0_linux_x86_64.AppImage.sig",
 ];
 
 function updateReq(target: string, arch: string, current: string): Request {
@@ -89,7 +89,7 @@ describe("GET /api/update", () => {
   });
 
   describe("aarch64 Linux (no desktop build)", () => {
-    const CLI = "claude-sync-cli-aarch64-unknown-linux-gnu.tar.gz";
+    const CLI = "agent-sync-cli-aarch64-unknown-linux-gnu.tar.gz";
     const withCli = [...FULL, CLI, `${CLI}.sha256`];
 
     it("answers with the command-line archive and no signature when it and its .sha256 are in the release", async () => {

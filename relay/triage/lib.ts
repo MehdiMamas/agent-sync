@@ -132,7 +132,7 @@ export function triageComment(body: string, repo: string, sha: string): string {
 }
 
 export const MODERATION_NOTE = [
-  "Thanks for writing in. This report was closed and locked because it does not look like a bug report or an idea for claude-sync.",
+  "Thanks for writing in. This report was closed and locked because it does not look like a bug report or an idea for agent-sync.",
   "",
   "If that is a mistake, send a new report from the app's Feedback screen.",
   "",

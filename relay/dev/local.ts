@@ -23,13 +23,13 @@ if (!dir) {
   process.exit(2);
 }
 
-const names = readdirSync(dir).filter((n) => n.startsWith("claude-sync_"));
-const version = /^claude-sync_([^_]+)_/.exec(names[0] ?? "")?.[1];
+const names = readdirSync(dir).filter((n) => n.startsWith("agent-sync_"));
+const version = /^agent-sync_([^_]+)_/.exec(names[0] ?? "")?.[1];
 if (!version) {
-  console.error(`no claude-sync_<version>_* assets in ${dir}`);
+  console.error(`no agent-sync_<version>_* assets in ${dir}`);
   process.exit(2);
 }
-const exeName = `claude-sync_${version}_windows_x86_64-setup.exe`;
+const exeName = `agent-sync_${version}_windows_x86_64-setup.exe`;
 if (!names.includes(exeName) || !names.includes(`${exeName}.sig`)) {
   console.error(`${dir} has no ${exeName} with its .sig`);
   process.exit(2);
@@ -40,7 +40,7 @@ const relayToken = `github_pat_local_${randomBytes(16).toString("hex")}`;
 const userToken = `gho_local_${randomBytes(16).toString("hex")}`;
 Object.assign(process.env, {
   RELAY_GITHUB_TOKEN: relayToken,
-  RELEASES_REPO: "MehdiMamas/claude-sync",
+  RELEASES_REPO: "MehdiMamas/agent-sync",
   ALLOWED_GITHUB_USERS: "alice",
   GROUP_REPOS: "",
 });
@@ -51,9 +51,9 @@ const gh = await startStubGitHub({
   relayToken,
   users: { [userToken]: "alice" },
   release: {
-    repo: "MehdiMamas/claude-sync",
+    repo: "MehdiMamas/agent-sync",
     tag: `v${version}`,
-    body: `claude-sync ${version} (local)`,
+    body: `agent-sync ${version} (local)`,
     published_at: new Date().toISOString(),
     assets: names.map((name) => ({ name, bytes: readFileSync(join(dir, name)) })),
   },

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds a claude-sync Windows release locally and, with -Publish, uploads it to a DRAFT GitHub release.
+  Builds a agent-sync Windows release locally and, with -Publish, uploads it to a DRAFT GitHub release.
 
 .DESCRIPTION
   Releases normally come from .github/workflows/release.yml (push the tag v<version> after the
@@ -151,11 +151,11 @@ foreach ($t in $tags) {
 }
 
 # Build-time configuration (app/src-tauri/src/config.rs).
-$relayUrl = $env:CLAUDE_SYNC_RELAY_URL
-$clientId = $env:CLAUDE_SYNC_GITHUB_CLIENT_ID
+$relayUrl = $env:AGENT_SYNC_RELAY_URL
+$clientId = $env:AGENT_SYNC_GITHUB_CLIENT_ID
 $missing = @()
-if ([string]::IsNullOrWhiteSpace($relayUrl) -or $relayUrl.TrimEnd('/').EndsWith('.invalid')) { $missing += 'CLAUDE_SYNC_RELAY_URL' }
-if ([string]::IsNullOrWhiteSpace($clientId)) { $missing += 'CLAUDE_SYNC_GITHUB_CLIENT_ID' }
+if ([string]::IsNullOrWhiteSpace($relayUrl) -or $relayUrl.TrimEnd('/').EndsWith('.invalid')) { $missing += 'AGENT_SYNC_RELAY_URL' }
+if ([string]::IsNullOrWhiteSpace($clientId)) { $missing += 'AGENT_SYNC_GITHUB_CLIENT_ID' }
 if ($missing.Count -gt 0) {
   if ($Publish) { Die "$($missing -join ' and ') must be set for a real release (the relay URL must not be the .invalid default)" }
   Warn "$($missing -join ' and ') not set: this build cannot sign in, update or send feedback. Fine for a dry run, never for a release."
@@ -213,7 +213,7 @@ try {
   Native 'tauri build'
 
   $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root 'target' }
-  $built = Join-Path $targetDir "release/bundle/nsis/claude-sync_${Version}_x64-setup.exe"
+  $built = Join-Path $targetDir "release/bundle/nsis/agent-sync_${Version}_x64-setup.exe"
   foreach ($p in $built, "$built.sig") {
     if (-not (Test-Path -LiteralPath $p)) { throw "the build did not produce $p" }
   }
@@ -221,7 +221,7 @@ try {
   # Names from relay/lib/assets.ts.
   if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
   New-Item -ItemType Directory -Force -Path $stage | Out-Null
-  $exe = Join-Path $stage "claude-sync_${Version}_windows_x86_64-setup.exe"
+  $exe = Join-Path $stage "agent-sync_${Version}_windows_x86_64-setup.exe"
   Copy-Item -LiteralPath $built -Destination $exe
   Copy-Item -LiteralPath "$built.sig" -Destination "$exe.sig"
   $assets = @($exe, "$exe.sig")
@@ -235,12 +235,12 @@ try {
       gh release upload "v$Version" @assets --repo $Repo --clobber
       Native 'gh release upload'
     } else {
-      $notesFile = Join-Path ([System.IO.Path]::GetTempPath()) "claude-sync-notes-$Version.md"
+      $notesFile = Join-Path ([System.IO.Path]::GetTempPath()) "agent-sync-notes-$Version.md"
       if ($Notes -and (Test-Path -LiteralPath $Notes -PathType Leaf)) { Copy-Item -LiteralPath $Notes -Destination $notesFile -Force }
       elseif ($Notes) { [System.IO.File]::WriteAllText($notesFile, $Notes, $Utf8) }
-      else { [System.IO.File]::WriteAllText($notesFile, "claude-sync $Version", $Utf8) }
+      else { [System.IO.File]::WriteAllText($notesFile, "agent-sync $Version", $Utf8) }
       # Always --draft: publishing is a separate, manual step (docs/releasing.md).
-      gh release create "v$Version" @assets --repo $Repo --draft --target $head --title "claude-sync $Version" --notes-file $notesFile
+      gh release create "v$Version" @assets --repo $Repo --draft --target $head --title "agent-sync $Version" --notes-file $notesFile
       Native 'gh release create'
       Remove-Item -LiteralPath $notesFile -Force
     }

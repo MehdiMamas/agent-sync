@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the headless claude-sync-cli into ~/.local/bin (no sudo).
+# Install the headless agent-sync-cli into ~/.local/bin (no sudo).
 # Usage: curl -fsSL https://raw.githubusercontent.com/MehdiMamas/agent-sync/main/scripts/install-cli.sh | bash
 # Optional: VERSION=0.1.22 to pin a release, BIN_DIR=... to change the folder.
 set -euo pipefail
@@ -12,7 +12,7 @@ case "$(uname -s)-$(uname -m)" in
   Linux-aarch64 | Linux-arm64) triple=aarch64-unknown-linux-gnu ;;
   Darwin-x86_64) triple=x86_64-apple-darwin ;;
   Darwin-arm64 | Darwin-aarch64) triple=aarch64-apple-darwin ;;
-  *) echo "no claude-sync-cli release for $(uname -s) $(uname -m)" >&2; exit 1 ;;
+  *) echo "no agent-sync-cli release for $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
 
 if [ -n "${VERSION:-}" ]; then
@@ -24,7 +24,7 @@ else
 fi
 case "$tag" in v[0-9]*) ;; *) echo "could not find the latest release (got '$tag')" >&2; exit 1 ;; esac
 
-name="claude-sync-cli-$triple.tar.gz"
+name="agent-sync-cli-$triple.tar.gz"
 base="https://github.com/$repo/releases/download/$tag"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -44,10 +44,16 @@ if [ "$want" != "$got" ]; then
   exit 1
 fi
 
-tar -C "$tmp" -xzf "$tmp/$name" claude-sync-cli
+tar -C "$tmp" -xzf "$tmp/$name" agent-sync-cli
 mkdir -p "$bin_dir"
-install -m 0755 "$tmp/claude-sync-cli" "$bin_dir/claude-sync-cli.new"
-mv -f "$bin_dir/claude-sync-cli.new" "$bin_dir/claude-sync-cli"
-echo "Installed $bin_dir/claude-sync-cli"
+install -m 0755 "$tmp/agent-sync-cli" "$bin_dir/agent-sync-cli.new"
+mv -f "$bin_dir/agent-sync-cli.new" "$bin_dir/agent-sync-cli"
+echo "Installed $bin_dir/agent-sync-cli"
+# shortcut: a v2.2.4 install ran the old name (services and cron lines point at it); it gets the new program too. Drop in the release after next (agent-sync-data#2083 phase 5)
+if [ -e "$bin_dir/claude-sync-cli" ]; then
+  install -m 0755 "$tmp/agent-sync-cli" "$bin_dir/claude-sync-cli.new"
+  mv -f "$bin_dir/claude-sync-cli.new" "$bin_dir/claude-sync-cli"
+  echo "Updated $bin_dir/claude-sync-cli too (the old name)"
+fi
 case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "Add $bin_dir to your PATH to run it by name." ;; esac
-echo "Next: claude-sync-cli login, then claude-sync-cli join <owner/repo>, then claude-sync-cli service install"
+echo "Next: agent-sync-cli login, then agent-sync-cli join <owner/repo>, then agent-sync-cli service install"

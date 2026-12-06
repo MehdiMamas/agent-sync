@@ -1,8 +1,8 @@
-# claude-sync relay
+# agent-sync relay
 
 A free Vercel project (Hobby plan) that does the few things that need a secret (`docs/architecture.md` §12–13):
 
-- serves app updates from the `MehdiMamas/claude-sync` releases (the update JSON with its signature),
+- serves app updates from the `MehdiMamas/agent-sync` releases (the update JSON with its signature),
 - hands out short-lived download links for release assets (the bytes never pass through Vercel),
 - files in-app feedback as an issue in the nearest sprint, opened under the user's own GitHub account.
 
@@ -80,7 +80,7 @@ The screenshot type is checked by its magic bytes. The app should send at most t
 3. The screenshot (`screenshot.png` or `.jpg`), the logs (`logs.txt`) and `report.json` (issue repo, number and URL, login, kind, app version, OS, time) are committed with the relay token to the private `FEEDBACK_ATTACHMENTS_REPO` at `issues/<number>/`, as one commit on its default branch (Git Data API: blobs, tree, commit, then the ref, retried when another post moved the ref first). Skipped when there is neither a screenshot nor logs. Best effort: on a failure the issue body says the attachments could not be stored. Because this runs after the create, a refused issue leaves no files behind.
 4. GitHub drops labels and milestone sent by someone without push access, so the relay then sets labels `feedback` and `type:bug` / `type:idea` and the milestone with its own token (`PATCH /issues/{n}`, which also rewrites the body when storing failed). This comes last because the triage script (below) reads the attachments. Best effort: a failure is logged and the post still answers 201.
 5. Milestone: the open milestone titled `Sprint N` with the earliest due date that is today (UTC) or later; else the open `Sprint N` with the latest due date; else none.
-6. Response `201 {"number": 42, "url": "https://github.com/MehdiMamas/claude-sync/issues/42"}`.
+6. Response `201 {"number": 42, "url": "https://github.com/MehdiMamas/agent-sync/issues/42"}`.
 
 **No other author.** The issue is only ever created with the caller's token. The relay token never creates an issue, so a report always sits under the account that wrote it and never under the owner's. When GitHub refuses the caller's create, the relay logs the status and files nothing:
 
@@ -100,7 +100,7 @@ The issue is public when `FEEDBACK_REPO` is a public repo, and it shows the user
 
 ### Triage (`triage/`, not deployed)
 
-`triage/run.ts` is not part of the relay. It is a script the maintainer runs on their own computer: `cd relay && npm run triage` (options: `-- --issue <n|all> --force --dry-run --model sonnet --min-age-minutes 10`). It posts comments, labels and moderation only as a GitHub App bot, never as the maintainer: create a GitHub App with Issues read and write on the claude-sync repo, install it there, and set `TRIAGE_APP_ID`, `TRIAGE_APP_INSTALLATION_ID` and `TRIAGE_APP_KEY_FILE`. The private key (PEM) is a file with mode 0600 outside the repo and is never committed; the script refuses a key file that group or others can read. Without these, a real run refuses to post (there is no fallback to `gh auth token`, `GH_TOKEN` or `GITHUB_TOKEN`); `--dry-run` still works. It also needs the `claude` command signed in with the maintainer's own Claude account (`claude`, then `/login`). It uses no Anthropic API key and no hosted runner. Run it from a checkout of `main`, because Claude reads the code in the current folder.
+`triage/run.ts` is not part of the relay. It is a script the maintainer runs on their own computer: `cd relay && npm run triage` (options: `-- --issue <n|all> --force --dry-run --model sonnet --min-age-minutes 10`). It posts comments, labels and moderation only as a GitHub App bot, never as the maintainer: create a GitHub App with Issues read and write on the agent-sync repo, install it there, and set `TRIAGE_APP_ID`, `TRIAGE_APP_INSTALLATION_ID` and `TRIAGE_APP_KEY_FILE`. The private key (PEM) is a file with mode 0600 outside the repo and is never committed; the script refuses a key file that group or others can read. Without these, a real run refuses to post (there is no fallback to `gh auth token`, `GH_TOKEN` or `GITHUB_TOKEN`); `--dry-run` still works. It also needs the `claude` command signed in with the maintainer's own Claude account (`claude`, then `/login`). It uses no Anthropic API key and no hosted runner. Run it from a checkout of `main`, because Claude reads the code in the current folder.
 
 What it does:
 
@@ -137,22 +137,22 @@ If you ever run it in CI instead, the runner must sign in with `CLAUDE_CODE_OAUT
 
 | Asset | What |
 |---|---|
-| `claude-sync_<version>_windows_x86_64-setup.exe` | NSIS installer. With `bundle.createUpdaterArtifacts: true` it is also the Tauri v2 update bundle. |
-| `claude-sync_<version>_windows_x86_64-setup.exe.sig` | Its updater signature |
-| `claude-sync_<version>_darwin_universal.app.tar.gz` | macOS update bundle; served to both `aarch64` and `x86_64` |
-| `claude-sync_<version>_darwin_universal.app.tar.gz.sig` | Its updater signature |
-| `claude-sync_<version>_darwin_universal.dmg` | macOS installer for people (not used by the updater) |
-| `claude-sync_<version>_linux_x86_64.AppImage` (+ `.sig`) | Linux update bundle (beta) |
-| `claude-sync_<version>_linux_x86_64.deb` | Linux package for people (not used by the updater) |
+| `agent-sync_<version>_windows_x86_64-setup.exe` | NSIS installer. With `bundle.createUpdaterArtifacts: true` it is also the Tauri v2 update bundle. |
+| `agent-sync_<version>_windows_x86_64-setup.exe.sig` | Its updater signature |
+| `agent-sync_<version>_darwin_universal.app.tar.gz` | macOS update bundle; served to both `aarch64` and `x86_64` |
+| `agent-sync_<version>_darwin_universal.app.tar.gz.sig` | Its updater signature |
+| `agent-sync_<version>_darwin_universal.dmg` | macOS installer for people (not used by the updater) |
+| `agent-sync_<version>_linux_x86_64.AppImage` (+ `.sig`) | Linux update bundle (beta) |
+| `agent-sync_<version>_linux_x86_64.deb` | Linux package for people (not used by the updater) |
 
-A darwin request first looks for `claude-sync_<version>_darwin_<arch>.app.tar.gz`, then the universal one, so per-arch builds can be added later. `windows_aarch64` works the same way if it is ever built. A platform whose bundle or `.sig` is not uploaded yet gets `204`, so the Windows release can go out before the macOS build finishes. The rule lives in `lib/assets.ts`.
+A darwin request first looks for `agent-sync_<version>_darwin_<arch>.app.tar.gz`, then the universal one, so per-arch builds can be added later. `windows_aarch64` works the same way if it is ever built. A platform whose bundle or `.sig` is not uploaded yet gets `204`, so the Windows release can go out before the macOS build finishes. The rule lives in `lib/assets.ts`.
 
 ## Environment
 
 | Name | Required | What |
 |---|---|---|
 | `RELAY_GITHUB_TOKEN` | yes | Fine-grained PAT, see below |
-| `RELEASES_REPO` | yes | `MehdiMamas/claude-sync` |
+| `RELEASES_REPO` | yes | `MehdiMamas/agent-sync` |
 | `FEEDBACK_REPO` | no | Where feedback issues go. Defaults to `RELEASES_REPO` |
 | `FEEDBACK_ATTACHMENTS_REPO` | no | Private repo for feedback screenshots and logs. Defaults to `<FEEDBACK_REPO>-feedback` |
 | `BLOCKED_GITHUB_USERS` | no | Comma-separated logins refused with 403. Everyone else with a valid GitHub token may use the relay |
@@ -166,7 +166,7 @@ A darwin request first looks for `claude-sync_<version>_darwin_<arch>.app.tar.gz
 GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token:
 
 - **Resource owner:** `<owner>`. **Expiration:** up to a year; note the date, the relay returns 502 once it expires.
-- **Repository access:** Only select repositories → `MehdiMamas/claude-sync`, the attachments repo (`<owner>/<attachments-repo>`, private), and `FEEDBACK_REPO` if it is another repo. The relay does not need access to any group repo.
+- **Repository access:** Only select repositories → `MehdiMamas/agent-sync`, the attachments repo (`<owner>/<attachments-repo>`, private), and `FEEDBACK_REPO` if it is another repo. The relay does not need access to any group repo.
 - **Repository permissions:**
   - **Contents: Read and write.** Read: latest release, release assets. Write, on the attachments repo: commit the screenshot and logs (`POST /git/blobs`, `/git/trees`, `/git/commits`, `PATCH /git/refs/heads/<default>`).
   - **Issues: Read and write.** List milestones, and set labels, milestone and (when the attachments could not be stored) the body on the issue the user opened. The relay token never creates an issue.
@@ -181,7 +181,7 @@ From this folder (`relay/`), with `npm i -g vercel` and `vercel login` done once
 ```sh
 vercel link                      # create the project, e.g. "claude-sync-relay", on the Hobby plan
 vercel env add RELAY_GITHUB_TOKEN production   # paste the PAT when asked
-vercel env add RELEASES_REPO production        # MehdiMamas/claude-sync
+vercel env add RELEASES_REPO production        # MehdiMamas/agent-sync
 vercel env add RELAY_PUBLIC_URL production     # https://<project>.vercel.app
 vercel deploy --prod
 curl https://<project>.vercel.app/api/health   # {"ok":true}
