@@ -536,6 +536,14 @@ impl Core {
         !self.text(K_DONE).is_empty() && GROUPS.contains(&repo.to_lowercase().as_str())
     }
 
+    /// When the scheduled script last applied the group: the time of its `applied` stamp.
+    pub(crate) fn script_synced_at(&self) -> Option<i64> {
+        let t = std::fs::metadata(self.env.home.join(".agent-sync").join("applied"))
+            .and_then(|m| m.modified())
+            .ok()?;
+        Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
+    }
+
     /// Every pass: after the move the app never delivers that group, whatever a saved or synced
     /// choice says.
     pub(crate) fn runner_heal(&self) {

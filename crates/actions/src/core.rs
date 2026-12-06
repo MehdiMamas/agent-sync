@@ -633,7 +633,11 @@ impl Core {
                     },
                     error: (!matches!(g.state.as_str(), "ok" | "active" | "failed" | ""))
                         .then(|| g.state.clone()),
-                    last_sync: self.db.last_synced(&g.repo).ok().flatten(),
+                    // the script keeps this group current now, not this app's own passes
+                    last_sync: script
+                        .then(|| self.script_synced_at())
+                        .flatten()
+                        .or_else(|| self.db.last_synced(&g.repo).ok().flatten()),
                     members: gf
                         .as_ref()
                         .map(|f| f.members.clone())
@@ -979,6 +983,42 @@ mod tests {
     fn block_written(dir: &std::path::Path) -> bool {
         std::fs::read_to_string(dir.join(".claude/CLAUDE.md"))
             .is_ok_and(|t| t.contains("claude-sync:begin"))
+    }
+
+    #[test]
+    fn a_script_group_never_reports_local_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (c, _fake) = runner_core(dir.path(), vec![]);
+        let _ = Store::write(&c.db, "runner/done", b"1");
+        // the script rewrites the group's files; none of them is the member's edit to share
+        assert!(matches!(c.edits_list(GROUP), Ok(Event::Edits(v)) if v.is_empty()));
+    }
+
+    #[test]
+    fn a_script_group_shows_when_the_script_last_applied_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (c, _fake) = runner_core(dir.path(), vec![]);
+        let last = |c: &Core| {
+            c.snapshot()
+                .groups
+                .iter()
+                .find(|g| g.repo == GROUP)
+                .unwrap()
+                .last_sync
+        };
+        let before = last(&c);
+        let stamp = dir.path().join(".agent-sync");
+        std::fs::create_dir_all(&stamp).unwrap();
+        std::fs::write(stamp.join("applied"), "abc all\n").unwrap();
+        // before the move is done the app's own time stays
+        assert_eq!(last(&c), before);
+        let _ = Store::write(&c.db, "runner/done", b"1");
+        let t = std::fs::metadata(stamp.join("applied"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let secs = t.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        assert_eq!(last(&c), Some(secs));
     }
 
     #[test]
