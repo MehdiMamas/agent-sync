@@ -94,12 +94,11 @@ pub fn status_line(s: &Snapshot, now: i64) -> String {
     }
 }
 
-/// Every joined group is off here (and there is at least one).
+/// Every joined group the app delivers is off here (and there is at least one). A group the
+/// scheduled script delivers counts for neither: the app can't turn it on or off.
 fn all_off(s: &Snapshot) -> bool {
-    !s.groups.is_empty()
-        && s.groups
-            .iter()
-            .all(|g| g.off || g.status == GroupStatus::Off)
+    let mut own = s.groups.iter().filter(|g| !g.script).peekable();
+    own.peek().is_some() && own.all(|g| g.off || g.status == GroupStatus::Off)
 }
 
 /// The menu, in order: status, Sync now, Open, Notifications (N) while some are unread, Pause or

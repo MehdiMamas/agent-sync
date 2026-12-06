@@ -189,6 +189,8 @@ impl Core {
         let me = self.me()?;
         self.db
             .add_group(&info.full_name, o.eq_ignore_ascii_case(&me))?;
+        // a rejoin after the move: off at once, not only at the next pass
+        self.runner_heal();
         self.discoverable
             .retain(|d| !d.repo.eq_ignore_ascii_case(&info.full_name));
         let warning = if doc.value.sync.plugins {
