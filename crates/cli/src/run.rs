@@ -305,7 +305,13 @@ fn groups(ctx: &Ctx) -> Res {
         text.push_str(&format!(
             "  {} ({}), {} members\n",
             g.repo,
-            if g.off { "off here" } else { "on" },
+            if g.script {
+                "on, by the scheduled script"
+            } else if g.off {
+                "off here"
+            } else {
+                "on"
+            },
             g.members.len()
         ));
     }
@@ -477,7 +483,13 @@ fn status(ctx: &Ctx) -> Res {
         text.push_str(&format!(
             "\n  {} ({}): {}",
             g.repo,
-            if g.off { "off here" } else { "on" },
+            if g.script {
+                "on, by the scheduled script"
+            } else if g.off {
+                "off here"
+            } else {
+                "on"
+            },
             g.error.clone().unwrap_or(last)
         ));
     }

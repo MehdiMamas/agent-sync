@@ -28,6 +28,9 @@ pub fn not_a_group(id: &str) -> String {
 pub fn host_only(host: &str, group: &str) -> String {
     format!("Only {host} can change {group}. Your change stays on this machine; ask {host}, or propose it as a pull request.")
 }
+pub fn script_group() -> String {
+    "The scheduled script on this computer keeps this group up to date, so there is nothing to turn on or off here.".into()
+}
 pub fn not_a_login(login: &str) -> String {
     format!("{login:?} is not a GitHub login")
 }

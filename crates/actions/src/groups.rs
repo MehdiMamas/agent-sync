@@ -189,6 +189,8 @@ impl Core {
         let me = self.me()?;
         self.db
             .add_group(&info.full_name, o.eq_ignore_ascii_case(&me))?;
+        // a rejoin after the move: off at once, not only at the next pass
+        self.runner_heal();
         self.discoverable
             .retain(|d| !d.repo.eq_ignore_ascii_case(&info.full_name));
         let warning = if doc.value.sync.plugins {
@@ -340,6 +342,9 @@ impl Core {
     }
 
     pub(crate) fn set_off(&mut self, repo: &str, off: bool) -> Result<Event> {
+        if self.script_group(repo) {
+            return Ok(Event::Message(msg::script_group()));
+        }
         self.db.set_group_off(repo, off)?;
         let ts = self.now() as u64 * 1000;
         let mut c = self.choices();

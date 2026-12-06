@@ -13,7 +13,8 @@ jobsAutoAccept: boolean,
  */
 hostLock: string | null, reviewChoice: ReviewChoice, pendingReview: number, 
 /**
- * Plugins that could not install and files the size cap kept out (Parity 26-28).
+ * Plugins that could not install, files the size cap kept out (Parity 26-28) and packs
+ * skipped as not valid (`pack <id>: <why>`).
  */
 pluginProblems: Array<string>, 
 /**
@@ -24,6 +25,10 @@ syncing: boolean,
  * When the last pass failed for this group; `last_sync` is untouched.
  */
 failedAt: number | null, off: boolean, 
+/**
+ * The scheduled script on this computer delivers this group (the move is done).
+ */
+script: boolean, 
 /**
  * Logins invited to this group that GitHub has not seen accepted (host only).
  */

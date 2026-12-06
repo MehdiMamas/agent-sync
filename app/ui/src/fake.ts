@@ -34,6 +34,7 @@ const group = (repo: string, over: Partial<GroupView> = {}): GroupView => ({
   syncing: false,
   failedAt: null,
   off: false,
+  script: false,
   pendingInvites: [],
   edits: [],
   ...over,
@@ -204,6 +205,9 @@ function scenario(name: string): Snapshot {
       return { ...s, groups: [], invitations: [], unread: 0 };
     case "groups-loading":
       return { ...s, groups: [], syncing: true };
+    case "script-group":
+      setStatus(0, "synced", { off: true, script: true });
+      return s;
     case "groups-syncing":
       s.syncing = true;
       setStatus(0, "syncing");
