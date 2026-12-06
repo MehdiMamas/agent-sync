@@ -43,23 +43,30 @@ pub type Report = Vec<String>;
 /// peers file. Nothing happens to the state folder when `AGENT_SYNC_HOME` sets it (the person
 /// chose it). Run it before anything opens the state folder; the caller logs the report once
 /// logging is up.
-pub fn migrate(home: &Home) -> Report {
+///
+/// `Err`: the old folder could not be moved. Then nothing may create or fill the new folder
+/// (the next start would see "both exist" and never move the data), so the caller stops and
+/// the next start tries again.
+pub fn migrate(home: &Home) -> Result<Report, String> {
     let mut done = Report::new();
     if home.state == default_state(&home.home) {
-        migrate_state(&home.home, &home.state, &mut done);
+        migrate_state(&home.home, &home.state, &mut done)?;
     }
     migrate_ssh(&home.ssh, &mut done);
-    done
+    Ok(done)
 }
 
-fn migrate_state(home: &Path, new: &Path, done: &mut Report) {
+fn migrate_state(home: &Path, new: &Path, done: &mut Report) -> Result<(), String> {
     let old = old_state(home);
     if old.is_dir() && !new.exists() {
         match move_dir(&old, new) {
             Ok(()) => done.push(format!("{} -> {}", old.display(), new.display())),
             Err(e) => {
-                tracing::warn!("cannot move {} to {}: {e}", old.display(), new.display());
-                return;
+                return Err(format!(
+                    "cannot move {} to {}: {e}. Nothing was changed; it is tried again at the next start",
+                    old.display(),
+                    new.display()
+                ));
             }
         }
     } else if old.is_dir() && new.exists() {
@@ -93,6 +100,7 @@ fn migrate_state(home: &Path, new: &Path, done: &mut Report) {
             done.push(format!("{} renamed", from.display()));
         }
     }
+    Ok(())
 }
 
 fn migrate_ssh(ssh: &Path, done: &mut Report) {
@@ -155,15 +163,32 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Every file of `a` is in `b` with the same bytes (read whole: state files are small).
 fn same_tree(a: &Path, b: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(a)? {
         let entry = entry?;
         let other = b.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             same_tree(&entry.path(), &other)?;
-        } else if std::fs::metadata(&other)?.len() != entry.metadata()?.len() {
+        } else if std::fs::read(&other)? != std::fs::read(entry.path())? {
             return Err(std::io::Error::other("the copy differs from the original"));
         }
     }
     Ok(())
+}
+
+/// macOS: an updated bundle stays at `.../claude-sync.app` (the updater extracts into the
+/// existing path). `Some((old bundle, new bundle))` when `exe` runs from a bundle called
+/// `claude-sync.app` and `agent-sync.app` is not beside it yet.
+pub fn bundle_rename(exe: &Path, exists: impl Fn(&Path) -> bool) -> Option<(PathBuf, PathBuf)> {
+    let old = exe
+        .ancestors()
+        .find(|a| a.file_name().is_some_and(|n| n == "claude-sync.app"))?;
+    let new = old.with_file_name("agent-sync.app");
+    (!exists(&new)).then(|| (old.to_path_buf(), new))
+}
+
+/// `exe` as it is after the bundle `old` was renamed to `new`.
+pub fn in_bundle(exe: &Path, old: &Path, new: &Path) -> PathBuf {
+    new.join(exe.strip_prefix(old).unwrap_or(exe))
 }

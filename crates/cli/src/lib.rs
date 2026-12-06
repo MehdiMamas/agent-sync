@@ -88,11 +88,41 @@ fn named(text: &str, ctx: &Ctx) -> String {
 /// First run after the rename from claude-sync (agent-sync-data#2083): move the old state
 /// folder and ssh file to the new names. Call it before anything opens the state folder. The
 /// lines say what changed (empty when nothing did); a second call changes nothing.
-pub fn migrate_files(home: Option<PathBuf>) -> Vec<String> {
-    match home.or_else(std::env::home_dir) {
-        Some(h) => agent_sync_fs::compat::migrate(&agent_sync_fs::Home::from_env(&h)),
-        None => Vec::new(),
+///
+/// `Err` when the move cannot happen now: a program still runs from the old folder (a v2.2.4
+/// daemon or app), or the move failed. Nothing is created in the new folder then, so the next
+/// start tries again.
+pub fn migrate_files(home: Option<PathBuf>) -> Result<Vec<String>, String> {
+    let explicit_home = home.is_some();
+    let Some(h) = home.or_else(std::env::home_dir) else {
+        return Ok(Vec::new());
+    };
+    let homes = agent_sync_fs::Home::from_env(&h);
+    let old = agent_sync_fs::compat::old_state(&h);
+    if homes.state == agent_sync_fs::disk::default_state(&h) && !homes.state.exists() {
+        if let Some(o) = daemon::live_owner(&old) {
+            return Err(format!(
+                "{} {} (process {}) still runs from {}. Stop it first ({}), then start again; nothing was changed",
+                o.exe,
+                o.version,
+                o.pid,
+                old.display(),
+                service::stop_hint()
+            ));
+        }
     }
+    let mut lines = agent_sync_fs::compat::migrate(&homes)?;
+    // The sign-in moves from the keychain item `claude-sync` to `agent-sync`. Real runs only;
+    // a keychain that cannot be read now is tried again at the next start.
+    if explicit_home {
+        return Ok(lines);
+    }
+    match agent_sync_github::secrets::migrate_keychain() {
+        Ok(true) => lines.push("the sign-in moved to the agent-sync keychain item".into()),
+        Ok(false) => {}
+        Err(e) => lines.push(format!("keychain migration skipped: {e}")),
+    }
+    Ok(lines)
 }
 
 /// `args` as `std::env::args()` gives them: the program name first.
@@ -121,7 +151,17 @@ pub fn run_status(mut args: Vec<String>, ctx: &Ctx) -> u8 {
     let moved = if cli.cmd == Cmd::Version {
         Vec::new()
     } else {
-        migrate_files(ctx.home.clone())
+        match migrate_files(ctx.home.clone()) {
+            Ok(m) => m,
+            Err(e) => {
+                if cli.json {
+                    println!("{}", serde_json::json!({ "ok": false, "error": e }));
+                } else {
+                    eprintln!("{}: {e}", ctx.name);
+                }
+                return 1;
+            }
+        }
     };
     // The commands that run for long or from the OS scheduler write the log file (as v1).
     let _log = matches!(cli.cmd, Cmd::Daemon | Cmd::RunJob { .. } | Cmd::Sync)

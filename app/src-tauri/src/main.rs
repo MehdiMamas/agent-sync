@@ -202,31 +202,69 @@ fn first_run_autostart(app: &AppHandle, h: &Handle) {
 }
 
 /// v2.2.4 registered start-at-login as `claude-sync`. When it is on, register the new name
-/// first and only then remove the old one, so the login item is never lost. Runs at every
-/// start and changes nothing once the old entry is gone.
-fn migrate_login_item(app: &AppHandle, h: &Handle) {
+/// first, with this program's path as it is now, and only then remove the old one, so the login
+/// item is never lost. Runs at every start and changes nothing once the old entry is gone.
+/// After the bundle was renamed the new entry is written again so it never points at the old path.
+fn migrate_login_item(h: &Handle) {
     if h.snapshot().start_at_login != Some(true) || cfg!(debug_assertions) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let mut b = auto_launch::AutoLaunchBuilder::new();
-    b.set_app_name("claude-sync")
-        .set_app_path(&exe.to_string_lossy())
-        .set_args(&[BACKGROUND]);
-    #[cfg(target_os = "macos")]
-    b.set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent);
-    let Ok(old) = b.build() else {
+    let item = |name: &str| {
+        let mut b = auto_launch::AutoLaunchBuilder::new();
+        b.set_app_name(name)
+            .set_app_path(&exe.to_string_lossy())
+            .set_args(&[BACKGROUND]);
+        #[cfg(target_os = "macos")]
+        b.set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent);
+        b.build()
+    };
+    let (Ok(old), Ok(new)) = (item("claude-sync"), item("agent-sync")) else {
         return;
     };
-    if old.is_enabled().unwrap_or(false) && app.autolaunch().enable().is_ok() {
+    let had_old = old.is_enabled().unwrap_or(false);
+    if (had_old || std::env::var_os(BUNDLE_RENAMED).is_some()) && new.enable().is_ok() && had_old {
         match old.disable() {
             Ok(()) => tracing::info!("migrated: start at login now runs as agent-sync"),
             Err(e) => tracing::warn!("cannot remove the old login item: {e}"),
         }
     }
 }
+
+/// Set for the program started again from the renamed bundle.
+const BUNDLE_RENAMED: &str = "AGENT_SYNC_BUNDLE_RENAMED";
+
+/// macOS: the updater fills the bundle it runs from, so after v2.2.4 updates itself the app is
+/// still `claude-sync.app`. Rename it to `agent-sync.app` (when that name is free and the folder
+/// allows it) and start again from there; a rename that cannot happen leaves everything as it is
+/// and is tried at the next start.
+#[cfg(target_os = "macos")]
+fn rename_bundle() {
+    use std::os::unix::process::CommandExt;
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some((old, new)) = agent_sync_fs::compat::bundle_rename(&exe, |p| p.exists()) else {
+        return;
+    };
+    if std::fs::rename(&old, &new).is_err() {
+        return;
+    }
+    let again = agent_sync_fs::compat::in_bundle(&exe, &old, &new);
+    let err = agent_sync_fs::command(again)
+        .args(std::env::args_os().skip(1))
+        .env(BUNDLE_RENAMED, "1")
+        .exec();
+    eprintln!("agent-sync: renamed the app, but cannot start it again: {err}");
+}
+
+#[cfg(not(target_os = "macos"))]
+fn rename_bundle() {}
 
 /// Debug builds only: `AGENT_SYNC_DEV_TOKEN` signs in with that token so the app can be tried
 /// without an OAuth App; a token GitHub refuses is logged and ignored (as v1). The sign-in is
@@ -286,13 +324,6 @@ struct Owner(Mutex<Option<Instance>>);
 
 fn start(app: &AppHandle, background: bool) -> Result<(), String> {
     let ctx = ctx();
-    // The sign-in moves from the keychain service `claude-sync` to `agent-sync`; a keychain that
-    // cannot be read now is tried again at the next start.
-    match agent_sync_github::secrets::migrate_keychain() {
-        Ok(true) => tracing::info!("migrated: the sign-in moved to the agent-sync keychain item"),
-        Ok(false) => {}
-        Err(e) => tracing::warn!("keychain migration skipped: {e}"),
-    }
     let home = std::env::home_dir().ok_or("cannot find the home directory")?;
     let state = agent_sync_fs::Home::from_env(&home).state;
     let env = agent_sync_cli::env(&ctx)?;
@@ -311,7 +342,7 @@ fn start(app: &AppHandle, background: bool) -> Result<(), String> {
     }
     app.manage(h.clone());
     first_run_autostart(app, &h);
-    migrate_login_item(app, &h);
+    migrate_login_item(&h);
     #[cfg(debug_assertions)]
     dev_token_sign_in(&h);
     link_cli();
@@ -333,9 +364,16 @@ fn main() {
     if !is_app_launch(&args[1..]) {
         std::process::exit(agent_sync_cli::run_status(args, &ctx()) as i32);
     }
+    rename_bundle();
     let background = args.iter().any(|a| a == BACKGROUND);
     // before anything opens the state folder: the rename from claude-sync moves it
-    let moved = agent_sync_cli::migrate_files(None);
+    let moved = match agent_sync_cli::migrate_files(None) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("agent-sync: {e}");
+            std::process::exit(1);
+        }
+    };
     let log = std::env::home_dir()
         .and_then(|h| agent_sync_fs::logging::init(&agent_sync_fs::Home::from_env(&h).state));
     for line in &moved {

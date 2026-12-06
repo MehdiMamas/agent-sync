@@ -1,5 +1,5 @@
 //! The rename from claude-sync (agent-sync-data#2083): old env names, and the first-run move.
-use agent_sync_fs::compat::{env_var, migrate};
+use agent_sync_fs::compat::{bundle_rename, env_var, in_bundle, migrate};
 use agent_sync_fs::Home;
 use std::path::Path;
 
@@ -38,7 +38,7 @@ fn an_old_install_moves_to_the_new_names_with_its_data_and_a_second_run_changes_
     );
     let h = Home::under(home);
 
-    let first = migrate(&h);
+    let first = migrate(&h).unwrap();
     assert!(!first.is_empty());
     let new = home.join(".agent-sync/app");
     assert_eq!(
@@ -72,7 +72,7 @@ fn an_old_install_moves_to_the_new_names_with_its_data_and_a_second_run_changes_
         "Include agent-sync.conf\nHost mine\n"
     );
 
-    assert!(migrate(&h).is_empty(), "the second run is a no-op");
+    assert!(migrate(&h).unwrap().is_empty(), "the second run is a no-op");
     assert_eq!(
         std::fs::read_to_string(new.join("token")).unwrap(),
         "secret"
@@ -85,7 +85,7 @@ fn a_v0_clone_keeps_its_folder_and_only_its_app_subfolder_moves() {
     let home = d.path();
     write(&home.join(".claude-sync/.git/HEAD"), "ref");
     write(&home.join(".claude-sync/app/token"), "secret");
-    migrate(&Home::under(home));
+    migrate(&Home::under(home)).unwrap();
     assert_eq!(
         std::fs::read_to_string(home.join(".agent-sync/app/token")).unwrap(),
         "secret"
@@ -99,7 +99,7 @@ fn with_both_folders_the_new_one_is_used_and_the_old_one_is_left_alone() {
     let home = d.path();
     write(&home.join(".claude-sync/token"), "old");
     write(&home.join(".agent-sync/app/token"), "new");
-    assert!(migrate(&Home::under(home)).is_empty());
+    assert!(migrate(&Home::under(home)).unwrap().is_empty());
     assert_eq!(
         std::fs::read_to_string(home.join(".claude-sync/token")).unwrap(),
         "old"
@@ -116,7 +116,7 @@ fn a_chosen_state_folder_is_never_moved() {
     let home = d.path();
     write(&home.join(".claude-sync/token"), "old");
     let h = Home::with(home, None, Some(home.join("mine").into()));
-    assert!(migrate(&h).is_empty());
+    assert!(migrate(&h).unwrap().is_empty());
     assert!(home.join(".claude-sync/token").exists());
 }
 
@@ -126,7 +126,7 @@ fn an_ssh_conf_next_to_a_new_one_stays_and_the_include_waits_for_the_new_file() 
     let home = d.path();
     write(&home.join(".ssh/claude-sync.conf"), "old\n");
     write(&home.join(".ssh/agent-sync.conf"), "new\n");
-    migrate(&Home::under(home));
+    migrate(&Home::under(home)).unwrap();
     assert_eq!(
         std::fs::read_to_string(home.join(".ssh/claude-sync.conf")).unwrap(),
         "old\n"
@@ -135,4 +135,21 @@ fn an_ssh_conf_next_to_a_new_one_stays_and_the_include_waits_for_the_new_file() 
         std::fs::read_to_string(home.join(".ssh/agent-sync.conf")).unwrap(),
         "new\n"
     );
+}
+
+#[test]
+fn an_updated_mac_bundle_still_called_claude_sync_app_gets_the_new_name() {
+    let exe = Path::new("/Applications/claude-sync.app/Contents/MacOS/agent-sync");
+    let (old, new) = bundle_rename(exe, |_| false).unwrap();
+    assert_eq!(old, Path::new("/Applications/claude-sync.app"));
+    assert_eq!(new, Path::new("/Applications/agent-sync.app"));
+    assert_eq!(
+        in_bundle(exe, &old, &new),
+        Path::new("/Applications/agent-sync.app/Contents/MacOS/agent-sync")
+    );
+    // already renamed, or the new name is taken, or not a bundle: nothing to do
+    assert!(bundle_rename(exe, |p| p.ends_with("agent-sync.app")).is_none());
+    let ok = Path::new("/Applications/agent-sync.app/Contents/MacOS/agent-sync");
+    assert!(bundle_rename(ok, |_| false).is_none());
+    assert!(bundle_rename(Path::new("/usr/local/bin/claude-sync"), |_| false).is_none());
 }

@@ -135,10 +135,10 @@ pub fn v1_daemon_message(pid: u32) -> String {
     let how = match (cmd, cfg!(windows)) {
         (Some(p), true) => format!("taskkill /PID {p} /F"),
         (Some(p), false) => {
-            format!("kill {p}   (with systemd: systemctl --user restart agent-sync)")
+            format!("kill {p}   (with systemd: {})", service::restart_hint())
         }
         (None, true) => "taskkill /IM agent-sync-cli.exe /F".to_string(),
-        (None, false) => "systemctl --user restart agent-sync".to_string(),
+        (None, false) => service::restart_hint(),
     };
     format!("{who} is still running and did not stop in 30 s, so nothing was imported. Stop it with: {how}")
 }
@@ -214,6 +214,12 @@ pub(crate) fn execute(ctx: &Ctx, cmd: Cmd) -> Res {
         Cmd::Review { cmd } => review(ctx, cmd),
         Cmd::Daemon => {
             let w = place(ctx)?;
+            // Real runs only (tests pass a home): never touch the user's systemd from a test.
+            if ctx.home.is_none() {
+                for l in service::migrate_names()? {
+                    tracing::info!("{l}");
+                }
+            }
             let line = daemon::run(&w.state(), ctx.version, env_in(ctx)?)?;
             Ok(Out::done(line))
         }
@@ -898,7 +904,10 @@ fn update(ctx: &Ctx, check: bool) -> Res {
         &crate::update::updater_pubkey()?,
     )?;
     Ok(Out::new(
-        format!("Updated to {version}. A running daemon switches over at its next restart (`systemctl --user restart agent-sync`)."),
+        format!(
+            "Updated to {version}. A running daemon switches over at its next restart (`{}`).",
+            service::restart_hint()
+        ),
         json!({ "ok": true, "from": ctx.version, "to": version }),
     ))
 }

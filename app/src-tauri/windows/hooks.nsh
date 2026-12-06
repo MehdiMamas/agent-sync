@@ -10,3 +10,35 @@
     Pop $0
   ${EndIf}
 !macroend
+
+; Before an install: v2.2.4 was installed as `claude-sync` (its own folder and uninstall key), so
+; the new installer would leave two apps side by side. Run the old uninstaller silently, in
+; /UPDATE mode: that keeps the user's data (~/.claude-sync is never touched by an uninstaller),
+; the old start-at-login entry and the scheduled tasks. The app moves the login entry and
+; re-registers the tasks at its first start (a new program path re-registers every task), and
+; removes the old ones. The old shortcuts are removed here; /UPDATE leaves them. The key is
+; HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<productName> (currentUser mode).
+!macro NSIS_HOOK_PREINSTALL
+  ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\claude-sync" "UninstallString"
+  ${If} $R0 != ""
+    StrCpy $R2 $R0 1
+    ${If} $R2 == '"'
+      StrCpy $R0 $R0 "" 1
+      StrCpy $R0 $R0 -1
+    ${EndIf}
+    ; the install folder is stored quoted too
+    ReadRegStr $R1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\claude-sync" "InstallLocation"
+    StrCpy $R2 $R1 1
+    ${If} $R2 == '"'
+      StrCpy $R1 $R1 "" 1
+      StrCpy $R1 $R1 -1
+    ${EndIf}
+    ${If} ${FileExists} "$R0"
+      ExecWait '"$R0" /S /UPDATE _?=$R1'
+      Delete "$R0"
+      RMDir "$R1"
+    ${EndIf}
+  ${EndIf}
+  Delete "$SMPROGRAMS\claude-sync.lnk"
+  Delete "$DESKTOP\claude-sync.lnk"
+!macroend

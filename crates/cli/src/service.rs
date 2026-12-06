@@ -95,6 +95,67 @@ fn unit_path(name: &str) -> Result<PathBuf, String> {
     Ok(base.join("systemd/user").join(name))
 }
 
+/// Which unit file is in `dir` (the user unit folder): ours, else the one v2.2.4 installed.
+fn unit_in(dir: &Path) -> Option<&'static str> {
+    [UNIT, OLD_UNIT].into_iter().find(|n| dir.join(n).exists())
+}
+
+fn installed_unit() -> Option<&'static str> {
+    unit_in(unit_path(UNIT).ok()?.parent()?)
+}
+
+/// The command that restarts the daemon under the unit that is really installed.
+pub fn restart_hint() -> String {
+    format!(
+        "systemctl --user restart {}",
+        installed_unit().unwrap_or(UNIT)
+    )
+}
+
+/// What ends a daemon that runs from the old state folder.
+pub fn stop_hint() -> String {
+    match installed_unit() {
+        Some(u) => format!("systemctl --user stop {u}"),
+        None => "end its process, for example `pkill -f 'sync-cli daemon'`".into(),
+    }
+}
+
+/// True when `table` still holds lines marked by v2.2.4.
+fn has_old_cron(table: &str) -> bool {
+    table.lines().any(|l| l.trim_end().ends_with(OLD_CRON_MARK))
+}
+
+/// Move what v2.2.4 installed to the new names, at the daemon's start: the systemd unit and
+/// the crontab lines. Nothing to do (and nothing touched) once they are moved, so it can run
+/// at every start. The running daemon is not stopped: the old unit is disabled without `--now`.
+pub fn migrate_names() -> Result<Vec<String>, String> {
+    let mut done = Vec::new();
+    if cfg!(not(unix)) {
+        return Ok(done);
+    }
+    let exe = exe()?;
+    if systemd_running() && unit_path(OLD_UNIT)?.exists() {
+        let path = unit_path(UNIT)?;
+        std::fs::create_dir_all(path.parent().ok_or("bad unit path")?)
+            .and_then(|_| std::fs::write(&path, unit_text(&exe)))
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        run("systemctl", &["--user", "daemon-reload"])?;
+        run("systemctl", &["--user", "enable", UNIT])?;
+        let _ = run("systemctl", &["--user", "disable", OLD_UNIT]);
+        let old = unit_path(OLD_UNIT)?;
+        std::fs::remove_file(&old).map_err(|e| format!("cannot remove {}: {e}", old.display()))?;
+        let _ = run("systemctl", &["--user", "daemon-reload"]);
+        done.push(format!("moved {OLD_UNIT} to {UNIT}"));
+    }
+    if let Ok(table) = crontab_read() {
+        if has_old_cron(&table) {
+            crontab_write(&merge_cron(&table, &exe))?;
+            done.push("renamed the crontab lines".into());
+        }
+    }
+    Ok(done)
+}
+
 fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
     let out = agent_sync_fs::command(cmd)
         .args(args)
@@ -345,5 +406,28 @@ mod tests {
         assert!(twice.contains("'/y/agent-sync-cli'") && !twice.contains("'/x/"));
         assert_eq!(strip_cron(&twice), mine);
         assert_eq!(strip_cron(""), "");
+    }
+
+    #[test]
+    fn the_installed_unit_is_found_by_name_and_the_hints_use_it() {
+        let d = std::env::temp_dir().join(format!("units-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(unit_in(&d), None);
+        std::fs::write(d.join(OLD_UNIT), "").unwrap();
+        assert_eq!(unit_in(&d), Some(OLD_UNIT));
+        std::fs::write(d.join(UNIT), "").unwrap();
+        assert_eq!(unit_in(&d), Some(UNIT));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn old_cron_lines_are_found_and_replaced_once() {
+        let old =
+            "@reboot '/x/claude-sync-cli' daemon >/dev/null 2>&1 # claude-sync\n0 3 * * * b.sh\n";
+        assert!(has_old_cron(old));
+        let moved = merge_cron(old, Path::new("/x/claude-sync-cli"));
+        assert!(!has_old_cron(&moved));
+        assert!(moved.contains("0 3 * * * b.sh") && moved.contains("# agent-sync"));
+        assert_eq!(merge_cron(&moved, Path::new("/x/claude-sync-cli")), moved);
     }
 }
