@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "claude-sync",
-  "mainBinaryName": "claude-sync",
-  "identifier": "com.mehdimamas.claudesync",
+  "productName": "agent-sync",
+  "mainBinaryName": "agent-sync",
+  "identifier": "com.mehdimamas.agentsync",
   "build": {
     "beforeDevCommand": { "script": "pnpm dev", "cwd": "../ui", "wait": false },
     "devUrl": "http://localhost:1420",

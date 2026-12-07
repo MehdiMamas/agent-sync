@@ -57,7 +57,8 @@ pub fn classify(rel: &str) -> Class {
         ["jobs", _, "lock"] => Stays,
         ["logs" | "packs-setup" | "marketplaces" | "machines" | "backups" | "backup", ..] => Stays,
         ["sync.lock" | "daemon.lock" | "daemon.owner" | "token" | "store.db" | "store.db-wal"
-        | "store.db-shm" | "claude-sync.db" | "claude-sync.db-wal" | "claude-sync.db-shm"] => Stays,
+        | "store.db-shm" | "agent-sync.db" | "agent-sync.db-wal" | "agent-sync.db-shm"
+        | "claude-sync.db" | "claude-sync.db-wal" | "claude-sync.db-shm"] => Stays,
         _ => Unknown,
     }
 }
@@ -100,7 +101,7 @@ pub enum Outcome {
     AlreadyDone,
 }
 
-/// Import once. `state_dir` is `~/.claude-sync`, `claude_home` is `~/.claude`.
+/// Import once. `state_dir` is `~/.agent-sync`, `claude_home` is `~/.claude`.
 pub fn import_v1(
     db: &Db,
     state_dir: &Path,
@@ -220,8 +221,7 @@ impl Reader<'_> {
             .into_iter()
             .flatten()
         {
-            if let Ok(o) = serde_json::from_value::<claude_sync_engine::settings::Owned>(v.clone())
-            {
+            if let Ok(o) = serde_json::from_value::<agent_sync_engine::settings::Owned>(v.clone()) {
                 put(
                     tx,
                     &format!("owned/{repo}"),

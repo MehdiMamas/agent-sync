@@ -5,10 +5,10 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::Event;
 use crate::msg;
-use claude_sync_engine::plan::FileSet;
-use claude_sync_engine::traits::Store;
-use claude_sync_fs::pass::{CommitDate, GroupIn, Keep, Pass};
-use claude_sync_store::RequestRow;
+use agent_sync_engine::plan::FileSet;
+use agent_sync_engine::traits::Store;
+use agent_sync_fs::pass::{CommitDate, GroupIn, Keep, Pass};
+use agent_sync_store::RequestRow;
 use std::time::Duration;
 
 impl Core {
@@ -135,7 +135,7 @@ impl Core {
             &groups,
             personal
                 .as_ref()
-                .map(|r| r as &dyn claude_sync_engine::traits::Remote),
+                .map(|r| r as &dyn agent_sync_engine::traits::Remote),
             None,
             Some(&counts),
             Duration::from_secs(10),
@@ -187,7 +187,7 @@ impl Core {
             .groups()
             .unwrap_or_default()
             .into_iter()
-            .filter(|g| g.state.starts_with(claude_sync_fs::pass::LOST_ACCESS))
+            .filter(|g| g.state.starts_with(agent_sync_fs::pass::LOST_ACCESS))
             .map(|g| g.repo)
             .collect();
         for repo in lost {

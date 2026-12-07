@@ -22,8 +22,8 @@ import {
 import { analyze, type ClaudeRunner, post, prepare, type Queue, runTriage } from "../triage/run.ts";
 import { type Call, type FetchMock, mockFetch } from "./helpers.ts";
 
-const REPO = "MehdiMamas/claude-sync";
-const API = "/repos/MehdiMamas/claude-sync";
+const REPO = "MehdiMamas/agent-sync";
+const API = "/repos/MehdiMamas/agent-sync";
 const TOKEN = "ghs_" + "w".repeat(36);
 const OWNER = new Set(["alice"]);
 
@@ -68,7 +68,7 @@ describe("triage lib", () => {
   });
 
   it("breaks mentions and closing keywords", () => {
-    const out = neutralize("cc @Alice and @org/team; this fixes #12, Closes: #3, resolved MehdiMamas/claude-sync#4; mail a@b");
+    const out = neutralize("cc @Alice and @org/team; this fixes #12, Closes: #3, resolved MehdiMamas/agent-sync#4; mail a@b");
     assert.ok(!/(^|\s)@[A-Za-z]/.test(out), out);
     assert.ok(!/\bfixes #12/.test(out) && !/Closes: #3/.test(out) && !/resolved MehdiMamas/.test(out), out);
     // Related issues still link.
@@ -78,17 +78,17 @@ describe("triage lib", () => {
   it("keeps only links into the repo and drops images and HTML comments", () => {
     const out = sanitizeComment(
       [
-        "See [the code](https://github.com/MehdiMamas/claude-sync/blob/main/relay/api/feedback.ts#L10) and [a site](https://evil.example/x).",
-        "Bare https://evil.example/track?x=1 and https://github.com/MehdiMamas/claude-sync/issues/3.",
+        "See [the code](https://github.com/MehdiMamas/agent-sync/blob/main/relay/api/feedback.ts#L10) and [a site](https://evil.example/x).",
+        "Bare https://evil.example/track?x=1 and https://github.com/MehdiMamas/agent-sync/issues/3.",
         "![shot](https://evil.example/pixel.png) <img src=x onerror=alert(1)>",
         "<!-- claude-sync-triage v1 sha=fake -->",
       ].join("\n"),
       REPO,
     );
-    assert.ok(out.includes("[the code](https://github.com/MehdiMamas/claude-sync/blob/main/relay/api/feedback.ts#L10)"));
+    assert.ok(out.includes("[the code](https://github.com/MehdiMamas/agent-sync/blob/main/relay/api/feedback.ts#L10)"));
     assert.ok(out.includes("and a site."), out);
     assert.ok(out.includes("Bare `https://evil.example/track?x=1`"), out);
-    assert.ok(out.includes(" https://github.com/MehdiMamas/claude-sync/issues/3."));
+    assert.ok(out.includes(" https://github.com/MehdiMamas/agent-sync/issues/3."));
     assert.ok(!out.includes("![") && !out.includes("<img") && !out.includes(MARKER), out);
   });
 

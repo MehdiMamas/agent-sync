@@ -5,10 +5,10 @@ use crate::error::{Error, Result};
 use crate::model::*;
 use crate::msg;
 use crate::schedule::{Facts, Schedule};
-use claude_sync_engine::traits::Store;
-use claude_sync_fs::Home;
-use claude_sync_github::{secrets::SecretStore, Client, Config};
-use claude_sync_store::Db;
+use agent_sync_engine::traits::Store;
+use agent_sync_fs::Home;
+use agent_sync_github::{secrets::SecretStore, Client, Config};
+use agent_sync_store::Db;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tokio::sync::mpsc::WeakSender;
@@ -17,7 +17,7 @@ use tokio::sync::mpsc::WeakSender;
 /// fake GitHub.
 #[derive(Clone)]
 pub struct Env {
-    /// Treated as the person's home: `.claude`, `.claude-sync` and `.ssh` sit under it.
+    /// Treated as the person's home: `.claude`, `.agent-sync` and `.ssh` sit under it.
     pub home: std::path::PathBuf,
     pub cfg: Config,
     /// Client id of the GitHub App; empty: no App mode in this build.
@@ -40,13 +40,13 @@ pub struct Env {
 pub struct Secrets(pub Arc<dyn SecretStore + Send + Sync>);
 
 impl SecretStore for Secrets {
-    fn get(&self, a: &str) -> claude_sync_github::Result<Option<String>> {
+    fn get(&self, a: &str) -> agent_sync_github::Result<Option<String>> {
         self.0.get(a)
     }
-    fn set(&self, a: &str, s: &str) -> claude_sync_github::Result<()> {
+    fn set(&self, a: &str, s: &str) -> agent_sync_github::Result<()> {
         self.0.set(a, s)
     }
-    fn delete(&self, a: &str) -> claude_sync_github::Result<()> {
+    fn delete(&self, a: &str) -> agent_sync_github::Result<()> {
         self.0.delete(a)
     }
 }
@@ -93,7 +93,7 @@ pub struct Core {
     /// Set when the v1 import was skipped because `daemon.lock` was held by another process.
     daemon_note: Option<InstallNote>,
     /// The file watcher (Parity 24); alive while this is set.
-    pub(crate) watch: Option<claude_sync_fs::watch::Watch>,
+    pub(crate) watch: Option<agent_sync_fs::watch::Watch>,
     /// The watcher saw a change; the next command or tick looks at the edits.
     pub(crate) dirty: Arc<AtomicBool>,
     /// Per group: the local edits seen last (the snapshot shows them, v1 `last_edits`).
@@ -202,11 +202,11 @@ impl Core {
                 None => return,
             }
         };
-        let r = claude_sync_store::import_v1(
+        let r = agent_sync_store::import_v1(
             &self.db,
             &state,
             &claude,
-            &claude_sync_store::DaemonLockHeld::claim(),
+            &agent_sync_store::DaemonLockHeld::claim(),
         );
         if let Err(e) = r {
             tracing::error!("v1 import failed: {e}");
@@ -225,13 +225,13 @@ impl Core {
         let home = Home::from_env(&env.home);
         let home_path = env.home.clone();
         std::fs::create_dir_all(&home.state)?;
-        let db = Db::open(&home.state.join("claude-sync.db"))?;
+        let db = Db::open(&home.state.join("agent-sync.db"))?;
         let client = Client::new(env.cfg.clone())?;
         // A refresh rotates the refresh token: unsaved, the next start (or the CLI) holds a dead one.
         let saved = env.secrets.clone();
         client.on_tokens(move |t| {
-            if let Ok(Some((login, _))) = claude_sync_github::secrets::load(&saved) {
-                if let Err(e) = claude_sync_github::secrets::save(&saved, &login, t) {
+            if let Ok(Some((login, _))) = agent_sync_github::secrets::load(&saved) {
+                if let Err(e) = agent_sync_github::secrets::save(&saved, &login, t) {
                     tracing::warn!("could not save the renewed sign-in: {e}");
                 }
             }
@@ -282,7 +282,7 @@ impl Core {
             .client
             .take_counts()
             .into_iter()
-            .map(|c| claude_sync_store::RequestRow {
+            .map(|c| agent_sync_store::RequestRow {
                 caller: c.caller,
                 endpoint: c.endpoint,
                 status: c.result,
@@ -329,7 +329,7 @@ impl Core {
                 });
             }
         };
-        match claude_sync_fs::watch::watch(&self.home, WATCH_DEBOUNCE, on_change) {
+        match agent_sync_fs::watch::watch(&self.home, WATCH_DEBOUNCE, on_change) {
             Ok(w) => self.watch = Some(w),
             Err(e) => tracing::warn!("file watcher not started: {e}"),
         }
@@ -500,7 +500,7 @@ impl Core {
 
     /// Ask GitHub for the invitations now (a one-shot command's `groups` and `join`).
     pub fn load_invitations(&mut self) {
-        let Ok(list) = claude_sync_github::with_caller("invitations", || {
+        let Ok(list) = agent_sync_github::with_caller("invitations", || {
             let mut kept = vec![];
             for i in self.client.invitations()? {
                 if let Some(r) = &i.repository {
@@ -509,7 +509,7 @@ impl Core {
                     }
                 }
             }
-            Ok::<_, claude_sync_github::Error>(kept)
+            Ok::<_, agent_sync_github::Error>(kept)
         }) else {
             return; // keep the last list: a failed topics read must not drop or re-announce one
         };
@@ -563,7 +563,7 @@ impl Core {
     pub(crate) fn refresh_pending(&mut self, repo: &str) -> Result<()> {
         let (o, n) = crate::groups::split(repo)?;
         let list =
-            claude_sync_github::with_caller("invitations", || self.client.repo_invitations(o, n))?;
+            agent_sync_github::with_caller("invitations", || self.client.repo_invitations(o, n))?;
         let logins = list
             .into_iter()
             .filter_map(|i| i.invitee.map(|x| x.login))
@@ -577,7 +577,7 @@ impl Core {
         let Ok((o, n)) = crate::groups::split(repo) else {
             return;
         };
-        let Ok(r) = claude_sync_github::with_caller("rename", || self.client.repo(o, n)) else {
+        let Ok(r) = agent_sync_github::with_caller("rename", || self.client.repo(o, n)) else {
             return;
         };
         if !r.full_name.eq_ignore_ascii_case(repo)
@@ -709,7 +709,7 @@ impl Core {
             update: self.update_state(),
             update_checked: self.update_checked(),
             app_uncovered: self.app_uncovered.clone(),
-            app_slug: claude_sync_github::APP_SLUG.into(),
+            app_slug: agent_sync_github::APP_SLUG.into(),
             github_app: c.app.github_app.unwrap_or(false),
             desktop_notifications: c.app.desktop_notifications.unwrap_or(true),
             helper: c.app.helper.unwrap_or(true),
@@ -725,13 +725,13 @@ mod tests {
 
     struct NoSecrets;
     impl SecretStore for NoSecrets {
-        fn get(&self, _: &str) -> claude_sync_github::Result<Option<String>> {
+        fn get(&self, _: &str) -> agent_sync_github::Result<Option<String>> {
             Ok(None)
         }
-        fn set(&self, _: &str, _: &str) -> claude_sync_github::Result<()> {
+        fn set(&self, _: &str, _: &str) -> agent_sync_github::Result<()> {
             Ok(())
         }
-        fn delete(&self, _: &str) -> claude_sync_github::Result<()> {
+        fn delete(&self, _: &str) -> agent_sync_github::Result<()> {
             Ok(())
         }
     }
@@ -770,7 +770,7 @@ mod tests {
         lock.lock().unwrap();
         let lock = std::sync::Mutex::new(Some(lock));
         let fake = crate::handover::fake::FakeProcs {
-            procs: vec![crate::handover::fake::v1(4242, "/old/claude-sync-cli")],
+            procs: vec![crate::handover::fake::v1(4242, "/old/agent-sync-cli")],
             unit,
             ..Default::default()
         };
@@ -782,7 +782,7 @@ mod tests {
     fn a_v1_daemon_is_stopped_then_its_state_is_imported_and_the_unit_restarted_if_there_is_one() {
         for unit in [false, true] {
             let dir = tempfile::tempdir().unwrap();
-            let state = dir.path().join(".claude-sync");
+            let state = dir.path().join(".agent-sync/app");
             let fake = v1_holding_the_lock(&state, unit);
             let c = Core::open(env_with(dir.path(), fake.clone())).unwrap();
             assert_eq!(*fake.killed.lock().unwrap(), [4242]);
@@ -906,8 +906,7 @@ mod tests {
         env.runner = fake.clone();
         env.now = Arc::new(move || clock.load(std::sync::atomic::Ordering::SeqCst));
         let c = Core::open(env).unwrap();
-        c.db.add_group("MehdiMamas/claude-sync-data", false)
-            .unwrap();
+        c.db.add_group("MehdiMamas/agent-sync-data", false).unwrap();
         c.db.add_group("zed/team", false).unwrap();
         (c, fake)
     }
@@ -942,7 +941,7 @@ mod tests {
             .collect()
     }
 
-    const GROUP: &str = "MehdiMamas/claude-sync-data";
+    const GROUP: &str = "MehdiMamas/agent-sync-data";
 
     #[test]
     fn migrate_goes_transition_then_group_off_then_full_and_is_done_only_when_all_is_fresh() {

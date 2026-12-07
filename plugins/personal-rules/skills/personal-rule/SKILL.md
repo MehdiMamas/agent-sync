@@ -6,9 +6,9 @@ argument-hint: "add|change|remove|list [--owner] ..."
 
 # personal-rule
 
-Personal, project-scoped rules. The personal-rules mod loads them at session start. The personal dir `~/.claude/personal-state` is a git clone of the user's private repo `<login>/agent-sync-personal`, rules in its `personal-rules/` folder (or, until that exists, of the old `<login>/claude-personal-rules`). It is pulled at session start and each add/change/remove commits and pushes itself; a failed push is only a warning. Never use `<login>/claude-sync-personal` or write under `~/.claude-sync/`: that belongs to the claude-sync app.
+Personal, project-scoped rules. The personal-rules mod loads them at session start. The personal dir `~/.claude/personal-state` is a git clone of the user's private repo `<login>/agent-sync-personal`, rules in its `personal-rules/` folder (or, until that exists, of the old `<login>/claude-personal-rules`). It is pulled at session start and each add/change/remove commits and pushes itself; a failed push is only a warning. Never use `<login>/agent-sync-personal` or write under `~/.agent-sync/`: that belongs to the agent-sync app.
 
-First time on a machine: `node "${CLAUDE_SKILL_DIR}/../../bin/sync.mjs" setup` (creates the repo when missing, clones it, merges an existing folder without overwriting, copies old mod content from `~/.claude-sync/personal` read-only). Also: `sync.mjs pull`, `sync.mjs push "<msg>"`, `sync.mjs status`.
+First time on a machine: `node "${CLAUDE_SKILL_DIR}/../../bin/sync.mjs" setup` (creates the repo when missing, clones it, merges an existing folder without overwriting, copies old mod content from `~/.agent-sync/personal` read-only). Also: `sync.mjs pull`, `sync.mjs push "<msg>"`, `sync.mjs status`.
 
 Scope: this repo (default) or every repo of its owner (`--owner`). Group-wide rules go to the `group-memory` skill, not here. No secrets, tokens or emails in a rule.
 
@@ -20,4 +20,4 @@ Run from the project folder (or pass `--cwd DIR`):
 - `node "${CLAUDE_SKILL_DIR}/../../bin/rule.mjs" remove <number|text> [--owner]`
 - `node "${CLAUDE_SKILL_DIR}/../../bin/rule.mjs" show` prints what the next session would load.
 
-One bullet per rule, one short sentence. The script creates `projects/<repoId>-<owner>__<name>/rules.md` or `owners/<ownerId>-<login>.md` under the personal dir (`CLAUDE_SYNC_PERSONAL_DIR`, default `~/.claude/personal-state`) and looks up the GitHub ids with `gh`. It warns and starts a `.partN.md` file near 200 KiB (keep files under 256 KiB) and refuses past 16 MiB in total. Tell the user in one line what was saved.
+One bullet per rule, one short sentence. The script creates `projects/<repoId>-<owner>__<name>/rules.md` or `owners/<ownerId>-<login>.md` under the personal dir (`AGENT_SYNC_PERSONAL_DIR`, default `~/.claude/personal-state`) and looks up the GitHub ids with `gh`. It warns and starts a `.partN.md` file near 200 KiB (keep files under 256 KiB) and refuses past 16 MiB in total. Tell the user in one line what was saved.

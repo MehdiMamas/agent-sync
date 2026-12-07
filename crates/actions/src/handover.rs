@@ -2,7 +2,7 @@
 //! held by a process that is not a live v2 daemon takes it for a v1 daemon: it waits for the
 //! v1 pass to end (`sync.lock`), stops the process and polls the lock, all within one bound.
 //! The process list and the kill go through [`Procs`], so tests never touch real processes.
-use claude_sync_fs::pass::SyncLock;
+use agent_sync_fs::pass::SyncLock;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,16 @@ fn start_time(pid: u32) -> Option<u64> {
     let mut sys = System::new().ok()?;
     sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
     sys.process(pid).map(|p| p.start_time())
+}
+
+/// The owner record `pid` would write (its start time as the OS reports it now).
+pub fn owner_of(pid: u32, version: &str) -> Owner {
+    Owner {
+        pid,
+        started: start_time(pid).unwrap_or_default(),
+        version: version.into(),
+        exe: String::new(),
+    }
 }
 
 /// The owner record of this process.
@@ -69,10 +79,24 @@ pub trait Procs: Send + Sync {
     fn list(&self) -> Vec<Proc>;
     /// SIGTERM on Unix, `TerminateProcess` on Windows.
     fn terminate(&self, pid: u32) -> bool;
-    /// A systemd user unit `claude-sync.service` is installed.
+    /// The daemon's systemd user unit is installed (`agent-sync-daemon.service`, or the
+    /// `claude-sync.service` of v2.2.4 and older). Never `agent-sync.service`: that name is the
+    /// script runner's.
     fn unit_installed(&self) -> bool;
-    /// `systemctl --user restart claude-sync`.
+    /// `systemctl --user restart <that unit>`.
     fn restart_unit(&self) -> bool;
+}
+
+/// The daemon's unit file that exists, if any.
+fn installed_unit() -> Option<&'static str> {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|h| h.join(".config")))?
+        .join("systemd/user");
+    ["agent-sync-daemon.service", "claude-sync.service"]
+        .into_iter()
+        .find(|u| dir.join(u).is_file())
 }
 
 /// The real thing.
@@ -127,16 +151,15 @@ impl Procs for SystemProcs {
     }
 
     fn unit_installed(&self) -> bool {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::home_dir().map(|h| h.join(".config")))
-            .is_some_and(|b| b.join("systemd/user/claude-sync.service").is_file())
+        installed_unit().is_some()
     }
 
     fn restart_unit(&self) -> bool {
-        claude_sync_fs::command("systemctl")
-            .args(["--user", "restart", "claude-sync"])
+        let Some(unit) = installed_unit() else {
+            return false;
+        };
+        agent_sync_fs::command("systemctl")
+            .args(["--user", "restart", unit])
             .status()
             .is_ok_and(|s| s.success())
     }
@@ -167,7 +190,7 @@ pub fn system() -> Arc<dyn Procs> {
 pub const WAIT: Duration = Duration::from_secs(30);
 pub const POLL: Duration = Duration::from_secs(1);
 
-/// `claude-sync-cli daemon`; on Windows the image may be `.exe`, and `update` may have
+/// `agent-sync-cli daemon`; on Windows the image may be `.exe`, and `update` may have
 /// renamed it to `.old`.
 fn is_v1_daemon(p: &Proc) -> bool {
     let Some(first) = p.cmd.first() else {
@@ -184,7 +207,8 @@ fn is_v1_daemon(p: &Proc) -> bool {
     {
         name = n.to_string();
     }
-    name == "claude-sync-cli" && p.cmd[1..].iter().any(|a| a == "daemon")
+    (name == "agent-sync-cli" || name == "claude-sync-cli")
+        && p.cmd[1..].iter().any(|a| a == "daemon")
 }
 
 fn lock_free(state: &Path) -> bool {
@@ -306,7 +330,7 @@ pub(crate) mod fake {
             pid,
             same_user: true,
             cmd: vec![
-                "/home/ann/.local/bin/claude-sync-cli".into(),
+                "/home/ann/.local/bin/agent-sync-cli".into(),
                 "daemon".into(),
             ],
             exe: Some(exe.into()),
@@ -370,9 +394,9 @@ mod tests {
         other_user.same_user = false;
         let mut other_cmd = v1(4, "/x/old");
         other_cmd.cmd = vec!["vim".into(), "daemon".into()];
-        let mut win = v1(5, "C:/x/claude-sync-cli.exe.old");
+        let mut win = v1(5, "C:/x/agent-sync-cli.exe.old");
         win.cmd = vec![
-            "C:\\Users\\Ann\\claude-sync-cli.exe.old".into(),
+            "C:\\Users\\Ann\\agent-sync-cli.exe.old".into(),
             "daemon".into(),
         ];
         let fake = FakeProcs {
@@ -432,7 +456,7 @@ mod tests {
     #[test]
     fn hold_lock_child() {
         // Run only as the child of `sigterm_frees_the_lock_of_a_real_process`.
-        let Some(p) = std::env::var_os("CLAUDE_SYNC_TEST_HOLD") else {
+        let Some(p) = std::env::var_os("AGENT_SYNC_TEST_HOLD") else {
             return;
         };
         let f = File::create(p).unwrap();
@@ -444,9 +468,9 @@ mod tests {
     #[test]
     fn sigterm_frees_the_lock_of_a_real_process() {
         let d = tempfile::tempdir().unwrap();
-        let mut child = claude_sync_fs::command(std::env::current_exe().unwrap())
+        let mut child = agent_sync_fs::command(std::env::current_exe().unwrap())
             .args(["--exact", "handover::tests::hold_lock_child", "--nocapture"])
-            .env("CLAUDE_SYNC_TEST_HOLD", d.path().join("daemon.lock"))
+            .env("AGENT_SYNC_TEST_HOLD", d.path().join("daemon.lock"))
             .spawn()
             .unwrap();
         let t = Instant::now();

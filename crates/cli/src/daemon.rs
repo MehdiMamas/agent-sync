@@ -5,15 +5,15 @@
 //! The token file is read on every pass: a `login` or `logout` in another terminal takes
 //! effect at the next pass without restarting the daemon.
 use crate::token::FileSecrets;
-use claude_sync_actions::handover::{own_owner, write_owner};
-use claude_sync_actions::{Core, Env};
+use agent_sync_actions::handover::{own_owner, write_owner};
+use agent_sync_actions::{Core, Env};
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use claude_sync_actions::handover::{live_owner, owner_path, Owner};
+pub use agent_sync_actions::handover::{live_owner, owner_path, Owner};
 
 pub fn lock_path(state: &Path) -> PathBuf {
     state.join("daemon.lock")
@@ -62,9 +62,9 @@ pub fn single_instance(state: &Path, version: &str) -> Result<Option<Instance>, 
 pub fn take(
     state: &Path,
     version: &str,
-    procs: &dyn claude_sync_actions::handover::Procs,
+    procs: &dyn agent_sync_actions::handover::Procs,
 ) -> Result<Option<Instance>, String> {
-    use claude_sync_actions::handover::*;
+    use agent_sync_actions::handover::*;
     if let Some(i) = single_instance(state, version)? {
         return Ok(Some(i));
     }
@@ -84,7 +84,7 @@ pub fn take(
 
 /// The app's single-instance key (the plugin keys its socket, mutex or D-Bus name on the bundle
 /// identifier). The default state folder keeps `base`, so the release app stays one instance;
-/// a state folder moved by `CLAUDE_SYNC_HOME` gets its own key, so a dev build never hands over to
+/// a state folder moved by `AGENT_SYNC_HOME` gets its own key, so a dev build never hands over to
 /// the installed app (v1 had one key for every home).
 pub fn instance_id(base: &str, default_state: &Path, state: &Path) -> String {
     if state == default_state {
@@ -172,7 +172,7 @@ pub fn run_loop(
 /// The `daemon` command. Returns the line to print.
 pub fn run(state: &Path, version: &str, env: Env) -> Result<String, String> {
     let Some(_one) = take(state, version, &*env.procs)? else {
-        return Ok("claude-sync-cli daemon is already running.".into());
+        return Ok("agent-sync-cli daemon is already running.".into());
     };
     let stop = Arc::new(AtomicBool::new(false));
     let _rt = stop_on_signal(stop.clone())?;
@@ -192,12 +192,12 @@ pub fn run(state: &Path, version: &str, env: Env) -> Result<String, String> {
         Duration::from_secs(1),
         &crate::token::gh_token,
     );
-    Ok("claude-sync-cli daemon stopped.".into())
+    Ok("agent-sync-cli daemon stopped.".into())
 }
 
 /// For tests and the app: an `Env` whose sign-in is the token file under `state`.
-pub fn file_secrets(state: &Path) -> claude_sync_actions::Secrets {
-    claude_sync_actions::Secrets(Arc::new(FileSecrets(state.join("token"))))
+pub fn file_secrets(state: &Path) -> agent_sync_actions::Secrets {
+    agent_sync_actions::Secrets(Arc::new(FileSecrets(state.join("token"))))
 }
 
 #[cfg(test)]
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn separate_state_folders_are_separate_app_instances_the_default_one_keeps_its_name() {
         let home = Path::new("/home/ann");
-        let default = home.join(".claude-sync");
+        let default = home.join(".agent-sync/app");
         let base = "com.example.app";
         assert_eq!(instance_id(base, &default, &default), base);
         let a = instance_id(base, &default, Path::new("/tmp/dev-a"));

@@ -8,12 +8,12 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{ClashSide, ClashView, Event, ReviewLine};
 use crate::msg;
-use claude_sync_engine::clashes::{clashes, settings_clashes, SettingsFile, Text};
-use claude_sync_engine::claude_md::strip;
-use claude_sync_engine::review::{notification, Item, Kind, ReviewState, Step};
-use claude_sync_engine::traits::{Remote, Store};
-use claude_sync_fs::pass::Gated;
-use claude_sync_store::Db;
+use agent_sync_engine::clashes::{clashes, settings_clashes, SettingsFile, Text};
+use agent_sync_engine::claude_md::strip;
+use agent_sync_engine::review::{notification, Item, Kind, ReviewState, Step};
+use agent_sync_engine::traits::{Remote, Store};
+use agent_sync_fs::pass::Gated;
+use agent_sync_store::Db;
 
 fn key(repo: &str) -> String {
     format!("review/{repo}")
@@ -58,7 +58,7 @@ impl Core {
     }
 
     /// The gate for one group's pass: text in, accepted text out.
-    pub(crate) fn gate(&self, repo: &str) -> Box<claude_sync_fs::pass::Gate<'_>> {
+    pub(crate) fn gate(&self, repo: &str) -> Box<agent_sync_fs::pass::Gate<'_>> {
         let review = self.review_on(repo);
         let repo = repo.to_string();
         Box::new(move |md: Option<&[u8]>| {
@@ -144,7 +144,7 @@ impl Core {
         kept: Option<(&str, &[Item])>,
     ) -> Result<()> {
         save(&self.db, repo, st);
-        claude_sync_fs::apply::write_claude_md_copy(
+        agent_sync_fs::apply::write_claude_md_copy(
             &self.home,
             repo,
             Some(st.accepted.as_bytes()),
@@ -158,7 +158,7 @@ impl Core {
             .into_iter()
             .map(|g| (g.repo, g.off))
             .collect();
-        claude_sync_fs::apply::update_block(&self.home, &order, self.now())?;
+        agent_sync_fs::apply::update_block(&self.home, &order, self.now())?;
         Ok(())
     }
 
@@ -238,10 +238,10 @@ impl Core {
         line: &str,
         text: &str,
     ) -> Result<Event> {
-        let text = claude_sync_fs::redact::redact(&text.replace("\r\n", "\n"));
+        let text = agent_sync_fs::redact::redact(&text.replace("\r\n", "\n"));
         let text = text.trim_matches('\n');
         let Some(repo) = source else {
-            let done = claude_sync_fs::apply::replace_own_line(&self.home, line, text, self.now())?;
+            let done = agent_sync_fs::apply::replace_own_line(&self.home, line, text, self.now())?;
             return if done {
                 Ok(Event::Done)
             } else {
@@ -319,7 +319,7 @@ impl Core {
                 });
             }
         }
-        let side = |s: claude_sync_engine::clashes::Side| ClashSide {
+        let side = |s: agent_sync_engine::clashes::Side| ClashSide {
             source: s.source,
             name: s.name,
             text: s.text,
@@ -328,7 +328,7 @@ impl Core {
         let mut files = vec![];
         for g in self.db.groups()?.into_iter().filter(|g| !g.off) {
             let on = crate::groups::cached(&self.db, &g.repo).is_none_or(|f| f.sync.settings);
-            let json = std::fs::read(claude_sync_fs::apply::copy_path(
+            let json = std::fs::read(agent_sync_fs::apply::copy_path(
                 &self.home,
                 &g.repo,
                 "settings.shared.json",

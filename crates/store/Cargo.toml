@@ -1,15 +1,15 @@
 [package]
-name = "claude-sync-store"
+name = "agent-sync-store"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
 [lib]
-name = "claude_sync_store"
+name = "agent_sync_store"
 
 [dependencies]
-claude-sync-engine = { path = "../engine" }
+agent-sync-engine = { path = "../engine" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true

@@ -3,7 +3,7 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{Event, SignInState};
 use crate::msg;
-use claude_sync_github::{device, secrets, Client, Config, Tokens};
+use agent_sync_github::{device, secrets, Client, Config, Tokens};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -35,7 +35,7 @@ impl Core {
         self.signin = SignInState::Starting;
         let code = device::start(&c).inspect_err(|e| {
             self.signin = match e {
-                claude_sync_github::Error::Network(_) => SignInState::Offline,
+                agent_sync_github::Error::Network(_) => SignInState::Offline,
                 e => SignInState::Failed {
                     message: e.to_string(),
                 },
@@ -65,7 +65,7 @@ impl Core {
                 Ok(device::DevicePoll::Denied) => Outcome::Denied,
                 Ok(device::DevicePoll::Cancelled) => Outcome::Cancelled,
                 Ok(_) => Outcome::Failed("unexpected answer from GitHub".into()),
-                Err(claude_sync_github::Error::Network(_)) => Outcome::Offline,
+                Err(agent_sync_github::Error::Network(_)) => Outcome::Offline,
                 Err(e) => Outcome::Failed(e.to_string()),
             };
             if let Some(tx) = tx.and_then(|t| t.upgrade()) {
@@ -179,7 +179,7 @@ impl Core {
             return false;
         };
         probe.set_tokens(Tokens::plain(token));
-        let Ok(user) = claude_sync_github::with_caller("signin", || probe.user()) else {
+        let Ok(user) = agent_sync_github::with_caller("signin", || probe.user()) else {
             return false;
         };
         if self

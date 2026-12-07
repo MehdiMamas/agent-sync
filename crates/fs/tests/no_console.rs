@@ -1,5 +1,5 @@
 //! No child process of the Windows app or CLI may open a console window (#178, #247). Every
-//! spawn goes through `claude_sync_fs::command`, which sets `CREATE_NO_WINDOW`; clippy's
+//! spawn goes through `agent_sync_fs::command`, which sets `CREATE_NO_WINDOW`; clippy's
 //! `disallowed-methods` (clippy.toml) refuses `std::process::Command::new`, and this text scan
 //! also catches any other `Command::new(` (tokio, an alias) outside the allowed sites.
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ const ALLOWED: [(&str, &str); 2] = [
         "crates/fs/src/lib.rs",
         "std::process::Command::new(program)",
     ),
-    // The setup chat of `claude-sync packs setup` runs `claude` in the caller's own console
+    // The setup chat of `agent-sync packs setup` runs `claude` in the caller's own console
     // (inherited, interactive), so it must not get CREATE_NO_WINDOW.
     (
         "crates/cli/src/run.rs",
@@ -79,7 +79,7 @@ fn every_spawn_hides_its_console_window() {
     }
     assert!(
         bad.is_empty(),
-        "raw spawns, use claude_sync_fs::command (a console window flashes on Windows): {bad:?}"
+        "raw spawns, use agent_sync_fs::command (a console window flashes on Windows): {bad:?}"
     );
 }
 
@@ -98,7 +98,7 @@ fn the_scan_catches_a_raw_spawn() {
     // #247: a raw spawn next to a hidden one was missed by the old 12-line window.
     let bad = "fn f() {
     let o = std::process::Command::new(\"tailscale\").output();
-    let c = claude_sync_fs::command(\"ssh-keygen\");
+    let c = agent_sync_fs::command(\"ssh-keygen\");
 }
 ";
     assert_eq!(
@@ -116,6 +116,6 @@ fn the_scan_catches_a_raw_spawn() {
         ["crates/fs/src/x.rs:1"]
     );
     assert!(offenders("crates/cli/src/run.rs", allow).is_empty());
-    let ok = bad.replace("std::process::Command::new", "claude_sync_fs::command");
+    let ok = bad.replace("std::process::Command::new", "agent_sync_fs::command");
     assert!(offenders("crates/fs/src/x.rs", &ok).is_empty());
 }

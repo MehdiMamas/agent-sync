@@ -1,12 +1,12 @@
 //! The kill test (v2-Plan step 5): stop the executor before every mutation (between the
 //! renames and the base commit included), run the pass again, and the machine, the base and
 //! the remote end where an uninterrupted pass ends, with no user file lost.
-use claude_sync_engine::formats::group::SyncFlags;
-use claude_sync_engine::plan::FileSet;
-use claude_sync_engine::traits::{Head, IoResult, Remote};
-use claude_sync_fs::pass::{GroupIn, Pass};
-use claude_sync_fs::Home;
-use claude_sync_store::{Db, PERSONAL};
+use agent_sync_engine::formats::group::SyncFlags;
+use agent_sync_engine::plan::FileSet;
+use agent_sync_engine::traits::{Head, IoResult, Remote};
+use agent_sync_fs::pass::{GroupIn, Pass};
+use agent_sync_fs::Home;
+use agent_sync_store::{Db, PERSONAL};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -82,8 +82,8 @@ fn snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            if rel.starts_with(".claude-sync/journal")
-                || rel.contains("claude-sync.db")
+            if rel.starts_with(".agent-sync/app/journal")
+                || rel.contains("agent-sync.db")
                 || rel.ends_with("sync.lock")
             {
                 continue;
@@ -113,8 +113,8 @@ fn world(home: &Path) -> (Fake, Fake, Db) {
         ("CLAUDE.md", "team rules\n"),
     ]);
     let p = Fake::new(&[("README.md", "personal repo\n")]);
-    std::fs::create_dir_all(home.join(".claude-sync")).unwrap();
-    let db = Db::open(&home.join(".claude-sync").join("claude-sync.db")).unwrap();
+    std::fs::create_dir_all(home.join(".agent-sync/app")).unwrap();
+    let db = Db::open(&home.join(".agent-sync/app").join("agent-sync.db")).unwrap();
     let h = Home::under(home);
     let pass = Pass {
         home: &h,
@@ -199,12 +199,12 @@ fn a_kill_anywhere_converges_to_the_uninterrupted_end_state() {
     let want_g = g.state.borrow().1.clone();
     let want_p = p.state.borrow().1.clone();
     let want_base = db
-        .load_base(GROUP, &refd.path().join(".claude-sync"))
+        .load_base(GROUP, &refd.path().join(".agent-sync/app"))
         .unwrap()
         .unwrap()
         .files;
     let want_pbase = db
-        .load_base(PERSONAL, &refd.path().join(".claude-sync"))
+        .load_base(PERSONAL, &refd.path().join(".agent-sync/app"))
         .unwrap()
         .unwrap()
         .files;
@@ -237,7 +237,7 @@ fn a_kill_anywhere_converges_to_the_uninterrupted_end_state() {
         assert_eq!(g.state.borrow().1, want_g, "k={k}");
         assert_eq!(p.state.borrow().1, want_p, "k={k}: remote differs");
         assert_eq!(*p.pushes.borrow(), 1, "k={k}: pushed twice");
-        let st = dir.path().join(".claude-sync");
+        let st = dir.path().join(".agent-sync/app");
         assert_eq!(
             db.load_base(GROUP, &st).unwrap().unwrap().files,
             want_base,

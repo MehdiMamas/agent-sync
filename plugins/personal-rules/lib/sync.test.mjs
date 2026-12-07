@@ -81,7 +81,28 @@ test('migrate copies the mod layout from the old folder, read-only', () => {
   assert.match(r.log.join('\n'), /wait on you/)
 })
 
-test('migrate is skipped when the claude-sync-personal.json marker exists', () => {
+test('migrate also reads the old folder where the app moved it (.agent-sync/app)', () => {
+  const home = tmp()
+  put(join(home, '.agent-sync', 'app', 'personal', 'projects', '5-o__n', 'rules.md'), '- p\n')
+  const dir = join(tmp(), 'ps')
+  mkdirSync(join(dir, '.git'), { recursive: true })
+  const r = migrate({ login: 'me' }, { exec: fake().exec, dir, home })
+  assert.equal(r.copied, 1)
+})
+
+test('migrate is skipped when the agent-sync-personal.json marker exists', () => {
+  const home = tmp()
+  const old = join(home, '.agent-sync', 'app', 'personal')
+  put(join(old, 'agent-sync-personal.json'), '{}')
+  put(join(old, 'projects', 'x', 'rules.md'), '- p\n')
+  const dir = join(tmp(), 'ps')
+  mkdirSync(join(dir, '.git'), { recursive: true })
+  const r = migrate({ login: 'me' }, { exec: fake().exec, dir, home })
+  assert.equal(r.copied, 0)
+  assert.match(r.log.join('\n'), /belongs to the agent-sync app/)
+})
+
+test('migrate is skipped when the old claude-sync-personal.json marker exists', () => {
   const home = tmp()
   const old = join(home, '.claude-sync', 'personal')
   put(join(old, 'claude-sync-personal.json'), '{}')
@@ -190,7 +211,7 @@ test('pull and push on personal-rules/ run git in the clone root', () => {
 
 test('personalDir is the personal-rules/ folder when the clone has one, else the clone', () => {
   const dir = tmp()
-  assert.equal(personalDir({ CLAUDE_SYNC_PERSONAL_DIR: dir }), dir)
+  assert.equal(personalDir({ AGENT_SYNC_PERSONAL_DIR: dir }), dir)
   mkdirSync(join(dir, 'personal-rules'))
-  assert.equal(personalDir({ CLAUDE_SYNC_PERSONAL_DIR: dir }), join(dir, 'personal-rules'))
+  assert.equal(personalDir({ AGENT_SYNC_PERSONAL_DIR: dir }), join(dir, 'personal-rules'))
 })

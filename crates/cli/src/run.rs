@@ -2,10 +2,10 @@
 //! the answer into a sentence (or the value for `--json`).
 use crate::tree::*;
 use crate::{adopt, daemon, service, Ctx, Fail};
-use claude_sync_actions::{Command, Core, Env, Event, Snapshot};
-use claude_sync_engine::traits::Store;
-use claude_sync_github::Config;
-use claude_sync_store::Db;
+use agent_sync_actions::{Command, Core, Env, Event, Snapshot};
+use agent_sync_engine::traits::Store;
+use agent_sync_github::Config;
+use agent_sync_store::Db;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -36,7 +36,7 @@ type Res = Result<Out, Fail>;
 
 /// Public by design (device flow), so `login` works in any build; the build variable wins.
 const FALLBACK_CLIENT_ID: &str = "Ov23liM4fyK64GPQbGkC";
-const APP_CLIENT_ID: &str = match option_env!("CLAUDE_SYNC_GITHUB_APP_CLIENT_ID") {
+const APP_CLIENT_ID: &str = match option_env!("AGENT_SYNC_GITHUB_APP_CLIENT_ID") {
     Some(id) => id,
     None => "Iv23litHw8qKqwlLcKNV",
 };
@@ -46,12 +46,12 @@ struct Where {
 }
 
 impl Where {
-    // `CLAUDE_SYNC_HOME` and `CLAUDE_HOME` move these, as in v1.
+    // `AGENT_SYNC_HOME` and `CLAUDE_HOME` move these, as in v1.
     fn state(&self) -> PathBuf {
-        claude_sync_fs::Home::from_env(&self.home).state
+        agent_sync_fs::Home::from_env(&self.home).state
     }
     fn claude(&self) -> PathBuf {
-        claude_sync_fs::Home::from_env(&self.home).claude
+        agent_sync_fs::Home::from_env(&self.home).claude
     }
 }
 
@@ -65,9 +65,9 @@ fn place(ctx: &Ctx) -> Result<Where, Fail> {
 }
 
 /// A dev token wins over everything and is held in memory; else the app's keychain; else the file.
-fn secrets_for(ctx: &Ctx, state: &std::path::Path, dev: bool) -> claude_sync_actions::Secrets {
+fn secrets_for(ctx: &Ctx, state: &std::path::Path, dev: bool) -> agent_sync_actions::Secrets {
     if dev {
-        return claude_sync_actions::Secrets(Arc::new(crate::token::MemSecrets::default()));
+        return agent_sync_actions::Secrets(Arc::new(crate::token::MemSecrets::default()));
     }
     ctx.secrets
         .clone()
@@ -97,17 +97,21 @@ pub(crate) fn env_in_dev(ctx: &Ctx, dev: bool) -> Result<Env, Fail> {
         home: w.home,
         // a test's injected home never touches the real process list
         procs: if ctx.home.is_some() {
-            Arc::new(claude_sync_actions::handover::NoProcs)
+            Arc::new(agent_sync_actions::handover::NoProcs)
         } else {
-            claude_sync_actions::handover::system()
+            agent_sync_actions::handover::system()
         },
         runner: if ctx.home.is_some() {
-            Arc::new(claude_sync_actions::runner::NoRunner)
+            Arc::new(agent_sync_actions::runner::NoRunner)
         } else {
-            claude_sync_actions::runner::system()
+            agent_sync_actions::runner::system()
         },
         // dev-home.sh sets it: a test home never joins the person's real personal repo
-        no_auto_personal: std::env::var_os("CLAUDE_SYNC_NO_AUTO_PERSONAL").is_some(),
+        no_auto_personal: agent_sync_fs::compat::env_var(
+            "AGENT_SYNC_NO_AUTO_PERSONAL",
+            "CLAUDE_SYNC_NO_AUTO_PERSONAL",
+        )
+        .is_some(),
     })
 }
 
@@ -121,20 +125,20 @@ pub fn env(ctx: &Ctx) -> Result<Env, String> {
 /// The word for a v1 daemon that did not stop: its pid and the command that ends it here.
 pub fn v1_daemon_message(pid: u32) -> String {
     let (who, cmd) = if pid == 0 {
-        ("A v1 claude-sync-cli daemon".to_string(), None)
+        ("A v1 agent-sync-cli daemon".to_string(), None)
     } else {
         (
-            format!("The v1 claude-sync-cli daemon (process {pid})"),
+            format!("The v1 agent-sync-cli daemon (process {pid})"),
             Some(pid),
         )
     };
     let how = match (cmd, cfg!(windows)) {
         (Some(p), true) => format!("taskkill /PID {p} /F"),
         (Some(p), false) => {
-            format!("kill {p}   (with systemd: systemctl --user restart claude-sync)")
+            format!("kill {p}   (with systemd: {})", service::restart_hint())
         }
-        (None, true) => "taskkill /IM claude-sync-cli.exe /F".to_string(),
-        (None, false) => "systemctl --user restart claude-sync".to_string(),
+        (None, true) => "taskkill /IM agent-sync-cli.exe /F".to_string(),
+        (None, false) => service::restart_hint(),
     };
     format!("{who} is still running and did not stop in 30 s, so nothing was imported. Stop it with: {how}")
 }
@@ -142,7 +146,7 @@ pub fn v1_daemon_message(pid: u32) -> String {
 fn open_plain(ctx: &Ctx) -> Result<Core, Fail> {
     let core = Core::open(env_in(ctx)?)?;
     match core.snapshot().install {
-        Some(claude_sync_actions::model::InstallNote::Daemon { pid, .. }) => {
+        Some(agent_sync_actions::model::InstallNote::Daemon { pid, .. }) => {
             Err(Fail::Run(v1_daemon_message(pid)))
         }
         _ => Ok(core),
@@ -162,7 +166,7 @@ fn open(ctx: &Ctx) -> Result<Core, Fail> {
 
 fn need_sign_in(core: &Core) -> Result<(), Fail> {
     if core.snapshot().login.is_none() {
-        return Err("not signed in: run `claude-sync-cli login`".into());
+        return Err("not signed in: run `agent-sync-cli login`".into());
     }
     Ok(())
 }
@@ -209,6 +213,32 @@ pub(crate) fn execute(ctx: &Ctx, cmd: Cmd) -> Res {
         Cmd::Packs { cmd, group } => packs(ctx, cmd.unwrap_or(PacksCmd::List), group),
         Cmd::Review { cmd } => review(ctx, cmd),
         Cmd::Daemon => {
+            // Before the lock: a daemon that runs in the v2.2.4 unit hands over to the new one.
+            // Real runs only (tests pass a home): never touch the user's systemd from a test.
+            if ctx.home.is_none() {
+                if let Ok(exe) = std::env::current_exe() {
+                    let state = std::env::home_dir()
+                        .map(|h| agent_sync_fs::Home::from_env(&h).state)
+                        .unwrap_or_default();
+                    let (handed, lines) = service::migrate_at_start(
+                        service::systemd_running(),
+                        service::inside_old_unit(),
+                        &exe,
+                        &state,
+                        service::UP_WAIT,
+                    );
+                    for l in &lines {
+                        if l.starts_with("warning:") {
+                            tracing::warn!("{l}");
+                        } else {
+                            tracing::info!("{l}");
+                        }
+                    }
+                    if handed {
+                        return Ok(Out::done(lines.join("\n")));
+                    }
+                }
+            }
             let w = place(ctx)?;
             let line = daemon::run(&w.state(), ctx.version, env_in(ctx)?)?;
             Ok(Out::done(line))
@@ -226,9 +256,9 @@ pub(crate) fn execute(ctx: &Ctx, cmd: Cmd) -> Res {
         Cmd::RunJob { args, now } => run_job(ctx, &args, now),
         Cmd::RemoveJobs => {
             let w = place(ctx)?;
-            let n = claude_sync_actions::jobs::remove_jobs(
+            let n = agent_sync_actions::jobs::remove_jobs(
                 &w.home,
-                &claude_sync_actions::jobs::JobsEnv::system(&w.home),
+                &agent_sync_actions::jobs::JobsEnv::system(&w.home),
             )?;
             Ok(Out::new(
                 format!("Removed {n} scheduled jobs."),
@@ -239,14 +269,14 @@ pub(crate) fn execute(ctx: &Ctx, cmd: Cmd) -> Res {
 }
 
 fn login(ctx: &Ctx) -> Res {
-    use claude_sync_actions::SignInState as S;
+    use agent_sync_actions::SignInState as S;
     let env = env_in(ctx)?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
     let login: Result<String, Fail> = rt.block_on(async {
-        let h = claude_sync_actions::spawn(env, Duration::from_secs(3600)).await?;
+        let h = agent_sync_actions::spawn(env, Duration::from_secs(3600)).await?;
         let app = h.snapshot().app_mode;
         if let Event::DeviceCode {
             user_code,
@@ -285,7 +315,7 @@ fn login(ctx: &Ctx) -> Res {
     let login = login?;
     Ok(Out::new(
         format!(
-            "Signed in as {login}. Next: `claude-sync-cli join owner/repo`, then `claude-sync-cli service install`."
+            "Signed in as {login}. Next: `agent-sync-cli join owner/repo`, then `agent-sync-cli service install`."
         ),
         json!({ "ok": true, "login": login }),
     ))
@@ -318,7 +348,7 @@ fn groups(ctx: &Ctx) -> Res {
     if s.invitations.is_empty() {
         text.push_str("Invitations: none");
     } else {
-        text.push_str("Invitations (join with `claude-sync-cli join owner/repo`):\n");
+        text.push_str("Invitations (join with `agent-sync-cli join owner/repo`):\n");
         for i in &s.invitations {
             text.push_str(&format!("  {} from {}\n", i.repo, i.inviter));
         }
@@ -331,7 +361,7 @@ fn groups(ctx: &Ctx) -> Res {
 
 /// The group's CLAUDE.md as the review keeps it (the store's `review/<repo>`, `group`).
 fn group_text(state: &std::path::Path, repo: &str) -> String {
-    Db::open(&state.join("claude-sync.db"))
+    Db::open(&state.join("agent-sync.db"))
         .ok()
         .and_then(|db| Store::read(&db, &format!("review/{repo}")).ok().flatten())
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -415,13 +445,13 @@ fn sync(ctx: &Ctx) -> Res {
         text.push_str(&format!("{}: {state}\n", g.repo));
         if g.pending_review > 0 {
             text.push_str(&format!(
-                "  {} CLAUDE.md changes wait for you: `claude-sync-cli review list`\n",
+                "  {} CLAUDE.md changes wait for you: `agent-sync-cli review list`\n",
                 g.pending_review
             ));
         }
     }
     if s.groups.is_empty() {
-        text.push_str("No groups joined: `claude-sync-cli join owner/repo`\n");
+        text.push_str("No groups joined: `agent-sync-cli join owner/repo`\n");
     }
     text.push_str(&format!("{files} files written or removed."));
     if failed > 0 {
@@ -435,7 +465,7 @@ fn sync(ctx: &Ctx) -> Res {
 
 /// The one document `status --json` prints (Parity 61): exactly these keys.
 pub fn status_json(
-    requests: Vec<claude_sync_store::RequestRow>,
+    requests: Vec<agent_sync_store::RequestRow>,
     s: &Snapshot,
     groups_error: Option<String>,
 ) -> Value {
@@ -465,13 +495,13 @@ fn status(ctx: &Ctx) -> Res {
     let w = place(ctx)?;
     let core = open(ctx)?;
     let s = core.snapshot();
-    let requests = Db::open(&w.state().join("claude-sync.db"))
+    let requests = Db::open(&w.state().join("agent-sync.db"))
         .and_then(|db| db.requests())
         .unwrap_or_default();
     let mut text = match (&s.login, &s.session_expired) {
-        (_, Some(l)) => format!("Sign-in of {l} expired: run `claude-sync-cli login`."),
+        (_, Some(l)) => format!("Sign-in of {l} expired: run `agent-sync-cli login`."),
         (Some(l), None) => format!("Signed in as {l}."),
-        _ => "Not signed in: run `claude-sync-cli login`.".to_string(),
+        _ => "Not signed in: run `agent-sync-cli login`.".to_string(),
     };
     text.push_str(if s.groups.is_empty() {
         "\nGroups: none"
@@ -619,14 +649,14 @@ fn packs(ctx: &Ctx, cmd: PacksCmd, group: Option<String>) -> Res {
         .flat_map(|g| {
             g.plugin_problems.iter().filter_map(|l| {
                 let (id, why) = l
-                    .strip_prefix(claude_sync_actions::msg::PACK_PROBLEM)?
+                    .strip_prefix(agent_sync_actions::msg::PACK_PROBLEM)?
                     .split_once(": ")?;
                 Some((g.repo.clone(), id.to_string(), why.to_string()))
             })
         })
         .collect();
     // The group to act on: --group, or the only joined group that has packs.
-    let pick = |all: &[claude_sync_actions::PackView]| -> Result<String, Fail> {
+    let pick = |all: &[agent_sync_actions::PackView]| -> Result<String, Fail> {
         if let Some(g) = &group {
             return Ok(g.clone());
         }
@@ -702,10 +732,10 @@ fn packs(ctx: &Ctx, cmd: PacksCmd, group: Option<String>) -> Res {
                 id: id.clone(),
             }) {
                 Ok(_) => Ok(Out::done(format!(
-                    "check passed. Turn it on with: claude-sync packs on {id}"
+                    "check passed. Turn it on with: agent-sync packs on {id}"
                 ))),
                 Err(e) => Err(Fail::Run(format!(
-                    "{e}\n{id} stays off on this machine. After you fix it, run:\n  claude-sync packs check {id}"
+                    "{e}\n{id} stays off on this machine. After you fix it, run:\n  agent-sync packs check {id}"
                 ))),
             }
         }
@@ -812,7 +842,7 @@ fn review(ctx: &Ctx, cmd: ReviewCmd) -> Res {
 fn decide(core: &mut Core, id: &str, accept: bool) -> Res {
     let bad = || {
         Fail::Usage(format!(
-            "`{id}` is not a review id; take one from `claude-sync-cli review list`"
+            "`{id}` is not a review id; take one from `agent-sync-cli review list`"
         ))
     };
     let mut parts = id.splitn(3, ':');
@@ -876,7 +906,7 @@ fn update(ctx: &Ctx, check: bool) -> Res {
         ));
     }
     // The app binary updates itself (Settings, Updates); only the headless program swaps itself.
-    if ctx.name != "claude-sync-cli" {
+    if ctx.name != "agent-sync-cli" {
         return Err(format!(
             "Version {version} is available. The app updates itself: open Settings, Updates."
         )
@@ -884,7 +914,7 @@ fn update(ctx: &Ctx, check: bool) -> Res {
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let name = crate::update::asset_name(crate::update::target_triple()?);
-    let client = claude_sync_github::Client::new(ctx.cfg.clone().unwrap_or_else(Config::github))
+    let client = agent_sync_github::Client::new(ctx.cfg.clone().unwrap_or_else(Config::github))
         .map_err(|e| e.to_string())?;
     crate::update::install(
         &client,
@@ -894,7 +924,10 @@ fn update(ctx: &Ctx, check: bool) -> Res {
         &crate::update::updater_pubkey()?,
     )?;
     Ok(Out::new(
-        format!("Updated to {version}. A running daemon switches over at its next restart (`systemctl --user restart claude-sync`)."),
+        format!(
+            "Updated to {version}. A running daemon switches over at its next restart (`{}`).",
+            service::restart_hint()
+        ),
         json!({ "ok": true, "from": ctx.version, "to": version }),
     ))
 }
@@ -939,7 +972,7 @@ mod tests {
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// A v1 `~/.claude-sync/token` (login + tokens), as v1 wrote it.
+    /// A v1 `~/.agent-sync/app/token` (login + tokens), as v1 wrote it.
     const V1_TOKEN: &str = r#"{"login":"ann","tokens":{"access_token":"gho_sample"}}"#;
 
     #[tokio::test(flavor = "multi_thread")]
@@ -952,7 +985,7 @@ mod tests {
             .mount(&server)
             .await;
         let h = tempfile::tempdir().unwrap();
-        let state = h.path().join(".claude-sync");
+        let state = h.path().join(".agent-sync/app");
         std::fs::create_dir_all(&state).unwrap();
         std::fs::write(state.join("token"), V1_TOKEN).unwrap();
         let mut cfg = Config::github();
@@ -980,14 +1013,14 @@ mod tests {
 
     #[test]
     fn the_app_ctx_reads_its_own_store_not_the_token_file_and_the_file_is_v1_json() {
-        use claude_sync_github::secrets::{save, Tokens};
+        use agent_sync_github::secrets::{save, Tokens};
         let h = tempfile::tempdir().unwrap();
-        let state = h.path().join(".claude-sync");
+        let state = h.path().join(".agent-sync/app");
         let mem = crate::token::MemSecrets::default();
         save(&mem, "bob", &Tokens::plain("gho_app")).unwrap();
         let ctx = Ctx {
             home: Some(h.path().to_path_buf()),
-            secrets: Some(claude_sync_actions::Secrets(Arc::new(mem))),
+            secrets: Some(agent_sync_actions::Secrets(Arc::new(mem))),
             ..Ctx::cli()
         };
         assert_eq!(
@@ -1025,7 +1058,7 @@ mod tests {
             Cmd::Groups,
         ] {
             match execute(&ctx, cmd) {
-                Err(Fail::Run(m)) => assert_eq!(m, "not signed in: run `claude-sync-cli login`"),
+                Err(Fail::Run(m)) => assert_eq!(m, "not signed in: run `agent-sync-cli login`"),
                 _ => panic!("expected the not signed in failure"),
             }
         }

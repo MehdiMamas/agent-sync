@@ -16,7 +16,7 @@ pub use groups::{GroupRec, NotificationRec};
 pub use import::{classify, import_v1, Class, DaemonLockHeld, Outcome, Report, Skipped};
 pub use jobs::JobRec;
 
-use claude_sync_engine::traits::{IoError, IoResult, Store};
+use agent_sync_engine::traits::{IoError, IoResult, Store};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -27,7 +27,7 @@ pub enum Error {
     Sql(#[from] rusqlite::Error),
     #[error("store file: {0}")]
     Io(#[from] std::io::Error),
-    #[error("store.db is schema {0}, this build knows up to {1}; update claude-sync")]
+    #[error("store.db is schema {0}, this build knows up to {1}; update agent-sync")]
     TooNew(u32, u32),
 }
 pub type Result<T> = std::result::Result<T, Error>;

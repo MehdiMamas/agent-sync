@@ -1,7 +1,7 @@
 //! The engine's `Remote` on the client, against wiremock.
 mod common;
-use claude_sync_engine::traits::Remote;
-use claude_sync_github::remote::GithubRemote;
+use agent_sync_engine::traits::Remote;
+use agent_sync_github::remote::GithubRemote;
 use common::*;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -170,7 +170,7 @@ fn push_to_an_empty_repo_uses_the_contents_api() {
     let s = Srv::new();
     s.mount(
         Mock::given(method("PUT"))
-            .and(path("/repos/o/r/contents/claude-sync.json"))
+            .and(path("/repos/o/r/contents/agent-sync.json"))
             .respond_with(
                 ResponseTemplate::new(201)
                     .set_body_json(serde_json::json!({"commit": {"sha": "c1"}})),
@@ -179,7 +179,7 @@ fn push_to_an_empty_repo_uses_the_contents_api() {
     );
     let r = GithubRemote::new(s.client(), "o", "r", "main");
     let mut p = BTreeMap::new();
-    p.insert("claude-sync.json".to_string(), Some(b"{}".to_vec()));
+    p.insert("agent-sync.json".to_string(), Some(b"{}".to_vec()));
     assert_eq!(r.push("", &p, "create group").unwrap(), "c1");
 }
 

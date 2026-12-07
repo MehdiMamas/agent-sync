@@ -14,8 +14,8 @@
 #   secret   APPLE_API_ISSUER              App Store Connect API issuer id (notarization)
 #   secret   APPLE_API_KEY                 App Store Connect API key id
 #   secret   APPLE_API_KEY_P8              contents of AuthKey_<key id>.p8
-#   variable CLAUDE_SYNC_RELAY_URL         e.g. https://claude-sync-relay.vercel.app
-#   variable CLAUDE_SYNC_GITHUB_CLIENT_ID  the OAuth app's public client ID
+#   variable AGENT_SYNC_RELAY_URL         e.g. https://claude-sync-relay.vercel.app
+#   variable AGENT_SYNC_GITHUB_CLIENT_ID  the OAuth app's public client ID
 # Without any of the APPLE_* secrets the macOS build is unsigned (the job summary says so);
 # with only some of them the job fails.
 #
@@ -159,18 +159,18 @@ jobs:
       - name: Check the build configuration
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          CLAUDE_SYNC_RELAY_URL: ${{ vars.CLAUDE_SYNC_RELAY_URL }}
-          CLAUDE_SYNC_GITHUB_CLIENT_ID: ${{ vars.CLAUDE_SYNC_GITHUB_CLIENT_ID }}
+          AGENT_SYNC_RELAY_URL: ${{ vars.AGENT_SYNC_RELAY_URL || vars.CLAUDE_SYNC_RELAY_URL }}
+          AGENT_SYNC_GITHUB_CLIENT_ID: ${{ vars.AGENT_SYNC_GITHUB_CLIENT_ID || vars.CLAUDE_SYNC_GITHUB_CLIENT_ID }}
         run: |
           set -euo pipefail
-          for name in TAURI_SIGNING_PRIVATE_KEY CLAUDE_SYNC_RELAY_URL CLAUDE_SYNC_GITHUB_CLIENT_ID; do
+          for name in TAURI_SIGNING_PRIVATE_KEY AGENT_SYNC_RELAY_URL AGENT_SYNC_GITHUB_CLIENT_ID; do
             if [ -z "${!name:-}" ]; then
               echo "::error::$name is not set (see the top of release.yml)"
               exit 1
             fi
           done
-          case "${CLAUDE_SYNC_RELAY_URL%/}" in
-            *.invalid) echo "::error::CLAUDE_SYNC_RELAY_URL is the .invalid placeholder"; exit 1 ;;
+          case "${AGENT_SYNC_RELAY_URL%/}" in
+            *.invalid) echo "::error::AGENT_SYNC_RELAY_URL is the .invalid placeholder"; exit 1 ;;
           esac
 
       - name: macOS signing setup
@@ -213,8 +213,8 @@ jobs:
       - name: Build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          CLAUDE_SYNC_RELAY_URL: ${{ vars.CLAUDE_SYNC_RELAY_URL }}
-          CLAUDE_SYNC_GITHUB_CLIENT_ID: ${{ vars.CLAUDE_SYNC_GITHUB_CLIENT_ID }}
+          AGENT_SYNC_RELAY_URL: ${{ vars.AGENT_SYNC_RELAY_URL || vars.CLAUDE_SYNC_RELAY_URL }}
+          AGENT_SYNC_GITHUB_CLIENT_ID: ${{ vars.AGENT_SYNC_GITHUB_CLIENT_ID || vars.CLAUDE_SYNC_GITHUB_CLIENT_ID }}
           SIGNED: ${{ steps.signing.outputs.signed }}
           APPLE_CERTIFICATE: ${{ matrix.platform == 'macos' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
@@ -239,7 +239,7 @@ jobs:
         if: matrix.platform == 'macos' && steps.signing.outputs.signed == 'true'
         run: |
           set -euo pipefail
-          app=target/universal-apple-darwin/release/bundle/macos/claude-sync.app
+          app=target/universal-apple-darwin/release/bundle/macos/agent-sync.app
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"
@@ -254,25 +254,25 @@ jobs:
           case "${{ matrix.platform }}" in
             windows)
               out=target/release/bundle/nsis
-              base="claude-sync_${VERSION}_windows_x86_64-setup.exe"
-              cp "$out/claude-sync_${VERSION}_x64-setup.exe" "$stage/$base"
-              cp "$out/claude-sync_${VERSION}_x64-setup.exe.sig" "$stage/$base.sig"
+              base="agent-sync_${VERSION}_windows_x86_64-setup.exe"
+              cp "$out/agent-sync_${VERSION}_x64-setup.exe" "$stage/$base"
+              cp "$out/agent-sync_${VERSION}_x64-setup.exe.sig" "$stage/$base.sig"
               node scripts/verify-updater-sig.mjs "$stage/$base" "$stage/$base.sig"
               ;;
             macos)
               out=target/universal-apple-darwin/release/bundle
-              base="claude-sync_${VERSION}_darwin_universal"
-              cp "$out/macos/claude-sync.app.tar.gz" "$stage/$base.app.tar.gz"
-              cp "$out/macos/claude-sync.app.tar.gz.sig" "$stage/$base.app.tar.gz.sig"
-              cp "$out/dmg/claude-sync_${VERSION}_universal.dmg" "$stage/$base.dmg"
+              base="agent-sync_${VERSION}_darwin_universal"
+              cp "$out/macos/agent-sync.app.tar.gz" "$stage/$base.app.tar.gz"
+              cp "$out/macos/agent-sync.app.tar.gz.sig" "$stage/$base.app.tar.gz.sig"
+              cp "$out/dmg/agent-sync_${VERSION}_universal.dmg" "$stage/$base.dmg"
               node scripts/verify-updater-sig.mjs "$stage/$base.app.tar.gz" "$stage/$base.app.tar.gz.sig"
               ;;
             linux)
               out=target/release/bundle
-              base="claude-sync_${VERSION}_linux_x86_64"
-              cp "$out/appimage/claude-sync_${VERSION}_amd64.AppImage" "$stage/$base.AppImage"
-              cp "$out/appimage/claude-sync_${VERSION}_amd64.AppImage.sig" "$stage/$base.AppImage.sig"
-              cp "$out/deb/claude-sync_${VERSION}_amd64.deb" "$stage/$base.deb"
+              base="agent-sync_${VERSION}_linux_x86_64"
+              cp "$out/appimage/agent-sync_${VERSION}_amd64.AppImage" "$stage/$base.AppImage"
+              cp "$out/appimage/agent-sync_${VERSION}_amd64.AppImage.sig" "$stage/$base.AppImage.sig"
+              cp "$out/deb/agent-sync_${VERSION}_amd64.deb" "$stage/$base.deb"
               node scripts/verify-updater-sig.mjs "$stage/$base.AppImage" "$stage/$base.AppImage.sig"
               ;;
           esac
@@ -318,8 +318,8 @@ jobs:
         shell: bash
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
-      CLAUDE_SYNC_RELAY_URL: ${{ vars.CLAUDE_SYNC_RELAY_URL }}
-      CLAUDE_SYNC_GITHUB_CLIENT_ID: ${{ vars.CLAUDE_SYNC_GITHUB_CLIENT_ID }}
+      AGENT_SYNC_RELAY_URL: ${{ vars.AGENT_SYNC_RELAY_URL || vars.CLAUDE_SYNC_RELAY_URL }}
+      AGENT_SYNC_GITHUB_CLIENT_ID: ${{ vars.AGENT_SYNC_GITHUB_CLIENT_ID || vars.CLAUDE_SYNC_GITHUB_CLIENT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -341,7 +341,7 @@ jobs:
           rustup target add "${{ matrix.target }}"
 
       - name: Build
-        run: cargo build -p claude-sync-cli --release --target "${{ matrix.target }}"
+        run: cargo build -p agent-sync-cli --release --target "${{ matrix.target }}"
 
       - name: Pack and checksum
         run: |
@@ -351,15 +351,34 @@ jobs:
           bin="target/${{ matrix.target }}/release"
           case "${{ matrix.target }}" in
             *windows*)
-              name="claude-sync-cli-${{ matrix.target }}.zip"
-              (cd "$bin" && 7z a -tzip "$GITHUB_WORKSPACE/$stage/$name" claude-sync-cli.exe)
+              name="agent-sync-cli-${{ matrix.target }}.zip"
+              (cd "$bin" && 7z a -tzip "$GITHUB_WORKSPACE/$stage/$name" agent-sync-cli.exe)
               ;;
             *)
-              name="claude-sync-cli-${{ matrix.target }}.tar.gz"
-              tar -C "$bin" -czf "$stage/$name" claude-sync-cli
+              name="agent-sync-cli-${{ matrix.target }}.tar.gz"
+              tar -C "$bin" -czf "$stage/$name" agent-sync-cli
               ;;
           esac
-          (cd "$stage" && if command -v sha256sum >/dev/null; then sha256sum "$name"; else shasum -a 256 "$name"; fi > "$name.sha256")
+          checksum() { (cd "$stage" && if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi > "$1.sha256"); }
+          checksum "$name"
+          # shortcut: bridge for v2.2.4 installs, drop in the release after next (agent-sync-data#2083 phase 5)
+          # A v2.2.4 `update` downloads claude-sync-cli-<target>.* and unpacks a member named
+          # claude-sync-cli, so the same program is also packed under the old names. The archive
+          # differs from the new one only in that member name; the program inside is the same.
+          bridge=$(mktemp -d)
+          case "${{ matrix.target }}" in
+            *windows*)
+              old="claude-sync-cli-${{ matrix.target }}.zip"
+              cp "$bin/agent-sync-cli.exe" "$bridge/claude-sync-cli.exe"
+              (cd "$bridge" && 7z a -tzip "$GITHUB_WORKSPACE/$stage/$old" claude-sync-cli.exe)
+              ;;
+            *)
+              old="claude-sync-cli-${{ matrix.target }}.tar.gz"
+              cp "$bin/agent-sync-cli" "$bridge/claude-sync-cli"
+              tar -C "$bridge" -czf "$stage/$old" claude-sync-cli
+              ;;
+          esac
+          checksum "$old"
           ls -l "$stage"
 
       - name: Sign the archive with the updater key
@@ -373,7 +392,9 @@ jobs:
           fi
           unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           pnpm -C app install --frozen-lockfile
-          for f in dist/release/$VERSION/claude-sync-cli-*.zip dist/release/$VERSION/claude-sync-cli-*.tar.gz; do
+          # the bridge archives (claude-sync-cli-*, see "Pack and checksum") are signed like the new ones
+          for f in dist/release/$VERSION/agent-sync-cli-*.zip dist/release/$VERSION/agent-sync-cli-*.tar.gz \
+                   dist/release/$VERSION/claude-sync-cli-*.zip dist/release/$VERSION/claude-sync-cli-*.tar.gz; do
             [ -f "$f" ] || continue
             pnpm -C app tauri signer sign --password "" "$(pwd)/$f"
             test -s "$f.sig"
@@ -435,6 +456,6 @@ jobs:
             notes=(--generate-notes)
             if [ -f "docs/release-notes/$VERSION.md" ]; then notes=(--notes-file "docs/release-notes/$VERSION.md"); fi
             gh release create "v$VERSION" "${files[@]}" --prerelease --target "$COMMIT" \
-              --title "claude-sync $VERSION" "${notes[@]}"
+              --title "agent-sync $VERSION" "${notes[@]}"
           fi
           echo "Pre-release v$VERSION is ready: try it, then mark it latest (docs/releasing.md)." >> "$GITHUB_STEP_SUMMARY"

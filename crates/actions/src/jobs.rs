@@ -8,12 +8,12 @@ use crate::choices::Choices;
 use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{Event, JobView};
-use claude_sync_engine::formats::schedules::{validate, JobEntry, DEFAULT_TIMEOUT};
-use claude_sync_engine::traits::Store;
-use claude_sync_fs::atomic::sha256_hex;
-use claude_sync_fs::exec::utc_stamp;
-use claude_sync_fs::tasks::{remove_all, Kind, Runner, SystemRunner, TaskSpec, Tasks};
-use claude_sync_store::Db;
+use agent_sync_engine::formats::schedules::{validate, JobEntry, DEFAULT_TIMEOUT};
+use agent_sync_engine::traits::Store;
+use agent_sync_fs::atomic::sha256_hex;
+use agent_sync_fs::exec::utc_stamp;
+use agent_sync_fs::tasks::{remove_all, Kind, Runner, SystemRunner, TaskSpec, Tasks};
+use agent_sync_store::Db;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -50,13 +50,13 @@ impl JobsEnv {
         let h = home.to_path_buf();
         JobsEnv {
             exe,
-            kind: os_kind(home, &claude_sync_fs::Home::from_env(home).state),
+            kind: os_kind(home, &agent_sync_fs::Home::from_env(home).state),
             runner: Arc::new(SystemRunner),
             claude: Arc::new(move || find_claude(&h)),
             login_path: Arc::new(login_shell_path),
             online: Arc::new(online),
             spawn: Arc::new(move |args| {
-                let mut c = claude_sync_fs::command(&spawn_exe);
+                let mut c = agent_sync_fs::command(&spawn_exe);
                 c.args(args)
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
@@ -71,7 +71,7 @@ impl JobsEnv {
 
 fn os_kind(home: &Path, state: &Path) -> Kind {
     let out = |p: &str, a: &[&str]| {
-        claude_sync_fs::command(p)
+        agent_sync_fs::command(p)
             .args(a)
             .output()
             .ok()
@@ -126,7 +126,7 @@ pub(crate) fn login_shell_path() -> Option<OsString> {
         return None;
     }
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let mut child = claude_sync_fs::command(shell)
+    let mut child = agent_sync_fs::command(shell)
         .args(["-ilc", "printf %s \"$PATH\""])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -595,7 +595,7 @@ impl Core {
         Ok(())
     }
 
-    /// `claude-sync run-job [<owner/repo>] <id>`: what an OS task and Run now call (v1 tasks
+    /// `agent-sync run-job [<owner/repo>] <id>`: what an OS task and Run now call (v1 tasks
     /// carry the group). Returns the status.
     pub fn run_job(&self, repo: Option<&str>, id: &str, manual: bool) -> Result<String> {
         let j = self
@@ -652,7 +652,7 @@ impl Core {
         });
         let _ = writeln!(
             log,
-            "[claude-sync] job {id} of {} started {} ({}): {} -p <prompt> {}--permission-mode {} in {}\n",
+            "[agent-sync] job {id} of {} started {} ({}): {} -p <prompt> {}--permission-mode {} in {}\n",
             j.repo,
             utc_stamp(start),
             if manual { "run now" } else { "scheduled" },
@@ -662,9 +662,9 @@ impl Core {
             cwd.display(),
         );
         if let Some(p) = &path {
-            let _ = writeln!(log, "[claude-sync] PATH: {}", p.to_string_lossy());
+            let _ = writeln!(log, "[agent-sync] PATH: {}", p.to_string_lossy());
         }
-        let mut cmd = claude_sync_fs::command(&claude);
+        let mut cmd = agent_sync_fs::command(&claude);
         cmd.arg("-p")
             .arg(&j.prompt)
             .args(&j.args)
@@ -701,7 +701,7 @@ impl Core {
         };
         let _ = writeln!(
             log,
-            "\n[claude-sync] {status} (exit code {}) at {}",
+            "\n[agent-sync] {status} (exit code {}) at {}",
             result
                 .ok()
                 .flatten()
@@ -712,12 +712,12 @@ impl Core {
     }
 }
 
-/// `claude-sync remove-jobs`: every OS task this device registered goes; the acceptances stay.
+/// `agent-sync remove-jobs`: every OS task this device registered goes; the acceptances stay.
 /// The ids come from the store, or from v1's `jobs.json` when there is no store yet. Any
 /// failure is returned, so the command exits 1.
 pub fn remove_jobs(home: &Path, io: &JobsEnv) -> Result<usize> {
-    let state = claude_sync_fs::Home::from_env(home).state;
-    let db_path = state.join("claude-sync.db");
+    let state = agent_sync_fs::Home::from_env(home).state;
+    let db_path = state.join("agent-sync.db");
     let db = db_path.is_file().then(|| Db::open(&db_path)).transpose()?;
     let ids: Vec<String> = match &db {
         Some(db) => db

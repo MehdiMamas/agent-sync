@@ -9,12 +9,12 @@ use crate::msg;
 const DEFAULT_REPO: &str = "agent-sync-data";
 /// The name before the rename; an invitation to it still counts as a group.
 const OLD_DEFAULT_REPO: &str = "claude-sync-data";
-use claude_sync_engine::formats::group::{GroupFile, FILE, TOPIC};
-use claude_sync_engine::formats::Doc;
-use claude_sync_engine::traits::{Remote, Store};
-use claude_sync_github::api::HOST_LOCK_NAME;
-use claude_sync_github::remote::GithubRemote;
-use claude_sync_store::Db;
+use agent_sync_engine::formats::group::{find, has_topic, GroupFile, FILE, TOPIC};
+use agent_sync_engine::formats::Doc;
+use agent_sync_engine::traits::{Remote, Store};
+use agent_sync_github::api::HOST_LOCK_NAME;
+use agent_sync_github::remote::GithubRemote;
+use agent_sync_store::Db;
 use std::collections::BTreeMap;
 
 pub(crate) fn split(repo: &str) -> Result<(&str, &str)> {
@@ -52,9 +52,7 @@ impl Core {
             .head(None)?
             .ok_or_else(|| Error::new(msg::not_a_group(repo)))?;
         let files = r.files(&head.sha, &BTreeMap::new())?;
-        let bytes = files
-            .get(FILE)
-            .ok_or_else(|| Error::new(msg::not_a_group(repo)))?;
+        let bytes = find(&files).ok_or_else(|| Error::new(msg::not_a_group(repo)))?;
         let doc = GroupFile::open(bytes)?;
         Store::write(&self.db, &format!("group-file/{repo}"), bytes)?;
         Ok((head.sha, doc))
@@ -103,7 +101,7 @@ impl Core {
         let me = self.me()?;
         let created = self
             .client
-            .create_repo(repo, &format!("claude-sync group: {name}"))?;
+            .create_repo(repo, &format!("agent-sync group: {name}"))?;
         let (o, n) = split(&created.full_name)?;
         let (o, n) = (o.to_string(), n.to_string());
         self.client.set_topics(&o, &n, &[TOPIC])?;
@@ -158,12 +156,7 @@ impl Core {
             .client
             .user_repos()?
             .into_iter()
-            .filter(|r| {
-                r.private
-                    && r.topics
-                        .as_ref()
-                        .is_some_and(|t| t.iter().any(|x| x == TOPIC))
-            })
+            .filter(|r| r.private && r.topics.as_ref().is_some_and(|t| has_topic(t)))
             .map(|r| r.full_name)
             .filter(|n| !joined.contains(&n.to_lowercase()))
             // shortcut: reads each group's files for its member count, upgrade to the group file alone if repos get big
@@ -204,20 +197,20 @@ impl Core {
         })
     }
 
-    /// v1: only invitations to claude-sync groups are shown. An invitee usually cannot read a
+    /// v1: only invitations to agent-sync groups are shown. An invitee usually cannot read a
     /// private repo's topics before accepting; then the default group repo name decides.
     pub(crate) fn is_group_invite(
         &self,
-        r: &claude_sync_github::api::Repo,
-    ) -> std::result::Result<bool, claude_sync_github::Error> {
+        r: &agent_sync_github::api::Repo,
+    ) -> std::result::Result<bool, agent_sync_github::Error> {
         if let Some(t) = &r.topics {
-            return Ok(t.iter().any(|x| x == TOPIC));
+            return Ok(has_topic(t));
         }
         let Some((o, n)) = r.full_name.split_once('/') else {
             return Ok(false);
         };
         match self.client.topics(o, n) {
-            Ok(t) => Ok(t.iter().any(|x| x == TOPIC)),
+            Ok(t) => Ok(has_topic(&t)),
             Err(e) if matches!(e.status(), Some(403 | 404)) => {
                 Ok(r.name == DEFAULT_REPO || r.name == OLD_DEFAULT_REPO)
             }
@@ -310,8 +303,8 @@ impl Core {
         self.forget_plugins(repo);
         self.forget_packs(repo);
         let now = self.now();
-        let _ = claude_sync_fs::apply::unapply_settings(&self.home, &self.db, repo, now);
-        let pass = claude_sync_fs::pass::Pass {
+        let _ = agent_sync_fs::apply::unapply_settings(&self.home, &self.db, repo, now);
+        let pass = agent_sync_fs::pass::Pass {
             home: &self.home,
             db: &self.db,
             now,
@@ -324,7 +317,7 @@ impl Core {
         // delivered files go; a file the person changed stays (as a local file)
         pass.leave(repo).map_err(Error::new)?;
         crate::review::clear(&self.db, repo);
-        claude_sync_fs::apply::write_claude_md_copy(&self.home, repo, None, None, &[], now)?;
+        agent_sync_fs::apply::write_claude_md_copy(&self.home, repo, None, None, &[], now)?;
         self.db.remove_group(repo)?;
         let rest: Vec<(String, bool)> = self
             .db
@@ -332,7 +325,7 @@ impl Core {
             .into_iter()
             .map(|g| (g.repo, g.off))
             .collect();
-        claude_sync_fs::apply::update_block(&self.home, &rest, now)?;
+        agent_sync_fs::apply::update_block(&self.home, &rest, now)?;
         let mut c = self.choices();
         c.groups.remove(repo);
         c.save(&self.db)?;

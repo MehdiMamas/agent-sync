@@ -1,4 +1,4 @@
-// The triage bot: a GitHub App installed only on the claude-sync repos. Every write the
+// The triage bot: a GitHub App installed only on the agent-sync repos. Every write the
 // triage makes (comments, labels, close, lock) uses an installation token of this App, so
 // nothing is ever posted under the maintainer's account. There is no fallback to a
 // personal token (`gh auth token`, GH_TOKEN, GITHUB_TOKEN).

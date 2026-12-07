@@ -1,20 +1,20 @@
 //! Personal memory (Parity 43, 44, 45, 46, 54, 87): the person's own CLAUDE.md, memory, state
-//! and settings through the private repo `<login>/claude-sync-personal`. The pass itself is
+//! and settings through the private repo `<login>/agent-sync-personal`. The pass itself is
 //! `fs::pass` (the files, MEMORY.md line merge, conflicts); this file owns the switch, the
 //! privacy check on every pass, the device list, and the choices that follow the person.
 use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::*;
 use crate::msg;
-use claude_sync_engine::formats::personal::{
-    Device, DevicesFile, PersonalChoice, PersonalFile, DEVICES, FILE, OLD_REPO, REPO,
+use agent_sync_engine::formats::personal::{
+    find, Device, DevicesFile, PersonalChoice, PersonalFile, DEVICES, FILE, OLD_REPO, REPO,
 };
-use claude_sync_engine::formats::Doc;
-use claude_sync_engine::merge::merge_choices_bytes;
-use claude_sync_engine::traits::{Remote, Store};
-use claude_sync_fs::pass::Report;
-use claude_sync_github::remote::GithubRemote;
-use claude_sync_github::Error as GhError;
+use agent_sync_engine::formats::Doc;
+use agent_sync_engine::merge::merge_choices_bytes;
+use agent_sync_engine::traits::{Remote, Store};
+use agent_sync_fs::pass::Report;
+use agent_sync_github::remote::GithubRemote;
+use agent_sync_github::Error as GhError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -205,7 +205,7 @@ impl Core {
     }
 
     /// The repo as it stands: `None` when there is none or it has no commit yet.
-    fn read_repo(&self) -> Result<Option<(bool, claude_sync_engine::plan::FileSet, String)>> {
+    fn read_repo(&self) -> Result<Option<(bool, agent_sync_engine::plan::FileSet, String)>> {
         let me = self.me()?;
         let name = self.repo_name()?;
         let repo = match self.client.repo(&me, name) {
@@ -229,7 +229,7 @@ impl Core {
         Ok(Some((repo.private, files, sha)))
     }
 
-    fn clash(&self, files: &claude_sync_engine::plan::FileSet) -> Error {
+    fn clash(&self, files: &agent_sync_engine::plan::FileSet) -> Error {
         let id = self.me_repo().unwrap_or_default();
         let readme = files
             .get("README.md")
@@ -248,8 +248,8 @@ impl Core {
     fn activate(&self, st: &mut PState) -> Result<()> {
         self.ensure_id(st);
         self.db.save_base(
-            claude_sync_store::PERSONAL,
-            &claude_sync_store::BaseRec::default(),
+            agent_sync_store::PERSONAL,
+            &agent_sync_store::BaseRec::default(),
             self.now(),
         )?;
         st.enabled = true;
@@ -312,7 +312,7 @@ impl Core {
                 &format!("{}: start personal memory", self.sig()),
             )?;
         } else {
-            match files.get(FILE) {
+            match find(&files) {
                 Some(b) => drop(PersonalFile::open(b)?),
                 None => return Err(self.clash(&files)),
             }
@@ -358,7 +358,7 @@ impl Core {
             return Ok(());
         };
         let files = r.files(&h.sha, &BTreeMap::new())?;
-        let Some(b) = files.get(FILE) else {
+        let Some(b) = find(&files) else {
             return Err(Error::new(msg::not_personal(&self.me_repo()?)));
         };
         let mut doc = PersonalFile::open(b)?;
@@ -432,7 +432,7 @@ impl Core {
             let Some((private, files, _)) = self.read_repo()? else {
                 return Ok(Found::Nothing);
             };
-            let Some(b) = files.get(FILE) else {
+            let Some(b) = find(&files) else {
                 return Ok(Found::Nothing);
             };
             let doc = PersonalFile::open(b)?;
@@ -470,6 +470,7 @@ impl Core {
         self.home
             .claude
             .join("personal-state")
+            // the folder inside the personal repo keeps the old name: other devices still read it
             .join("claude-sync")
             .join("choices.json")
     }
@@ -583,7 +584,7 @@ impl Core {
         let due = mine.is_none_or(|d| d.last_seen_unix as i64 + SEEN_EVERY <= now);
         let base = self
             .db
-            .load_base(claude_sync_store::PERSONAL, &self.home.state)?;
+            .load_base(agent_sync_store::PERSONAL, &self.home.state)?;
         let at = base
             .as_ref()
             .map(|b| b.head_sha.clone())
@@ -595,7 +596,7 @@ impl Core {
             return Ok(());
         };
         let known = base
-            .map(|b| claude_sync_store::blobs_by_sha(&b.files))
+            .map(|b| agent_sync_store::blobs_by_sha(&b.files))
             .unwrap_or_default();
         let files = remote.files(&h.sha, &known)?;
         let old = files.get(DEVICES);

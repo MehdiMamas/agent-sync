@@ -1,7 +1,7 @@
 //! v2-Budgets: an idle hour at a 1-minute tick, 3 groups and the personal repo, costs 424
 //! requests, every one conditional and answered 304 (0 primary points).
 mod common;
-use claude_sync_github::{with_caller, Client};
+use agent_sync_github::{with_caller, Client};
 use common::*;
 use serde_json::json;
 use wiremock::matchers::{header, method, path_regex};

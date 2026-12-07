@@ -40,7 +40,7 @@ pub fn is_managed_target(rel: &str) -> bool {
 }
 
 /// A path the group planner handles: a managed target or `settings.shared.json`.
-/// (`CLAUDE.md` goes through review, `claude-sync.json` and the rest are repo-only.)
+/// (`CLAUDE.md` goes through review, `agent-sync.json` and the rest are repo-only.)
 pub fn is_planned_path(rel: &str) -> bool {
     rel == SHARED_SETTINGS || is_managed_target(rel)
 }
@@ -118,7 +118,8 @@ pub fn is_personal_path(rel: &str) -> bool {
         return false;
     }
     match s[0] {
-        "claude-sync-personal.json"
+        "agent-sync-personal.json"
+        | "claude-sync-personal.json"
         | "devices.json"
         | "README.md"
         | "CLAUDE.md"

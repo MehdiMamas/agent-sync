@@ -1,7 +1,7 @@
 //! Joining a group on a machine that already has the group's text pasted into
 //! `~/.claude/CLAUDE.md` by hand: the file is saved first to `<state>/backup/<time>/`, the
 //! pasted text is taken out, and the sync delivers it again inside the managed block.
-use claude_sync_engine::formats::text::{BLOCK_BEGIN, BLOCK_END};
+use agent_sync_engine::formats::text::{BLOCK_BEGIN, BLOCK_END};
 use std::path::{Path, PathBuf};
 
 /// Smallest run of the group's lines that counts as "the group text pasted in".

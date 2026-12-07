@@ -1,10 +1,11 @@
+# managed by agent-sync
 [Unit]
-Description=claude-sync background sync
+Description=agent-sync background sync
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart="/home/me/.local/bin/claude-sync-cli" daemon
+ExecStart="/home/me/.local/bin/agent-sync-cli" daemon
 Restart=on-failure
 RestartSec=30
 

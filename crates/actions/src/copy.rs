@@ -6,10 +6,10 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{CopyItem, CopyPreviewView, CopyRequest, Event};
 use crate::msg;
-use claude_sync_engine::plan::FileSet;
-use claude_sync_engine::secrets::scan;
-use claude_sync_engine::traits::Remote;
-use claude_sync_fs::redact::redact;
+use agent_sync_engine::plan::FileSet;
+use agent_sync_engine::secrets::scan;
+use agent_sync_engine::traits::Remote;
+use agent_sync_fs::redact::redact;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn squash(t: &str) -> String {
@@ -73,7 +73,7 @@ impl Core {
             syncs_claude_md: flags.claude_md,
             syncs_skills: flags.skills,
             syncs_agents: flags.agents,
-            claude_md: std::fs::read(claude_sync_fs::apply::copy_path(
+            claude_md: std::fs::read(agent_sync_fs::apply::copy_path(
                 &self.home,
                 from,
                 "CLAUDE.md",

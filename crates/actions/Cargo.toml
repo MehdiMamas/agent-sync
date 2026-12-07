@@ -1,12 +1,12 @@
 [package]
-name = "claude-sync-actions"
+name = "agent-sync-actions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
 [lib]
-name = "claude_sync_actions"
+name = "agent_sync_actions"
 
 [features]
 # Derive TypeScript types for the window's generated client (v2-EngRules: ts-rs).
@@ -14,10 +14,10 @@ ts = ["dep:ts-rs"]
 
 [dependencies]
 base64 = "0.22"
-claude-sync-engine = { path = "../engine" }
-claude-sync-github = { path = "../github", default-features = false }
-claude-sync-store = { path = "../store" }
-claude-sync-fs = { path = "../fs" }
+agent-sync-engine = { path = "../engine" }
+agent-sync-github = { path = "../github", default-features = false }
+agent-sync-store = { path = "../store" }
+agent-sync-fs = { path = "../fs" }
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

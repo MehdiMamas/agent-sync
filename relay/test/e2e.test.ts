@@ -8,7 +8,7 @@ import { resetAuthCache } from "../lib/auth.ts";
 import { RELAY_TOKEN, setEnv, USER_TOKEN } from "./helpers.ts";
 
 const VERSION = "0.3.1";
-const EXE = `claude-sync_${VERSION}_windows_x86_64-setup.exe`;
+const EXE = `agent-sync_${VERSION}_windows_x86_64-setup.exe`;
 const INSTALLER = new TextEncoder().encode("MZ fake installer bytes");
 const SIG = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXk=";
 
@@ -23,7 +23,7 @@ before(async () => {
     relayToken: RELAY_TOKEN,
     users: { [USER_TOKEN]: "alice" },
     release: {
-      repo: "MehdiMamas/claude-sync",
+      repo: "MehdiMamas/agent-sync",
       tag: `v${VERSION}`,
       body: "Local release.",
       published_at: "2026-10-13T12:00:00Z",

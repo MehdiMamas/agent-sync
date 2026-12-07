@@ -8,10 +8,10 @@
 use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::Event;
-use claude_sync_engine::formats::group::MAX_PLUGIN_FILE;
-use claude_sync_engine::traits::Store;
-use claude_sync_fs::atomic::sha256_hex;
-use claude_sync_fs::redact::redact;
+use agent_sync_engine::formats::group::MAX_PLUGIN_FILE;
+use agent_sync_engine::traits::Store;
+use agent_sync_fs::atomic::sha256_hex;
+use agent_sync_fs::redact::redact;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -59,7 +59,7 @@ struct Cli {
 
 impl Cli {
     fn run(&self, args: &[&str]) -> std::result::Result<String, String> {
-        let mut c = claude_sync_fs::command(&self.claude);
+        let mut c = agent_sync_fs::command(&self.claude);
         c.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

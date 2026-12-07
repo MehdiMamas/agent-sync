@@ -1,6 +1,6 @@
-# claude-sync: architecture
+# agent-sync: architecture
 
-This document describes claude-sync 2.0.0 as built. 2.0.0 is a from-scratch rewrite of 0.1.x (called v1 below); the repo formats, the user-facing texts and the command line are the same, the code and the local state are new (§24 to §26). The 0.1.x code stays on the `main` history before the rewrite and is not in the tree.
+This document describes agent-sync 2.0.0 as built. 2.0.0 is a from-scratch rewrite of 0.1.x (called v1 below); the repo formats, the user-facing texts and the command line are the same, the code and the local state are new (§24 to §26). The 0.1.x code stays on the `main` history before the rewrite and is not in the tree.
 
 ## 1. What it is
 
@@ -20,10 +20,10 @@ It costs nothing to run. GitHub (free private repos, OAuth device flow) holds al
 ```
 crates/engine/      Pure Rust library: formats, planner, merges, settings, CLAUDE.md review, clashes, secret scan. No I/O.
 crates/github/      The one GitHub client (REST, ETag cache, rate limits, request counts), device flow, token storage, the engine's `Remote`.
-crates/store/       SQLite store (`claude-sync.db`), its migrations and the one-time import of the v1 state files.
+crates/store/       SQLite store (`agent-sync.db`), its migrations and the one-time import of the v1 state files.
 crates/fs/          The machine: `Disk` on real folders, the executor and its journal, apply, watcher, sync pass, OS tasks, SSH peers, logging.
 crates/actions/     Every user action, the actor that runs them, the snapshot, the schedule and the v1 hand-over. One implementation for both shells.
-crates/cli/         The command tree and `run`; the headless binary `claude-sync-cli` (daemon, systemd/cron service, token file).
+crates/cli/         The command tree and `run`; the headless binary `agent-sync-cli` (daemon, systemd/cron service, token file).
 app/src-tauri/      Tauri 2 shell: tray, window, autostart, notifications, updater, screen capture. The same binary answers the CLI words.
 app/ui/             The window: React 19 and TypeScript with Vite; `src/generated/` holds the Rust types (ts-rs, `scripts/gen-types.sh`).
 relay/              Vercel project (TypeScript functions): /api/update, /api/download, /api/feedback, /api/health, /install
@@ -37,22 +37,22 @@ GitHub Actions run on GitHub-hosted runners only (free for a public repo): `ci.y
 
 ## 3. Identity and auth
 
-- The app signs in with the **GitHub OAuth device flow** (no client secret in the app). It needs a GitHub OAuth App with device flow enabled. Its client ID is public and is compiled in (`CLAUDE_SYNC_GITHUB_CLIENT_ID`).
+- The app signs in with the **GitHub OAuth device flow** (no client secret in the app). It needs a GitHub OAuth App with device flow enabled. Its client ID is public and is compiled in (`AGENT_SYNC_GITHUB_CLIENT_ID`).
 - Scope: `repo` (needed to read and write private repos and to manage collaborators and invitations) and `read:user`. This is broad. A GitHub App with per-repo access is in the backlog.
 - **Every call works with an App user token** (docs.github.com, "Permissions required for GitHub Apps"): `POST /user/repos` (Administration write + the account permission "Repository creation" write, user tokens only), collaborators and invitations (Administration write; `GET collaborators` Metadata read), rulesets (Administration write; list needs Metadata read), transfer (Administration write, user token only), `PATCH /user/repository_invitations/{id}` accept and `GET /user/repository_invitations` (Administration write / read, user token only), topics (Administration write), contents, git blobs/trees/refs and pull merge (Contents write), reviews (Pull requests write), `GET /user/repos` (Metadata read, only repos with the App installed). The one catch is coverage: a repo created after the install is invisible to the token (404) unless the installation is on "All repositories". With "Only select repositories" the user must add each new group repo (and the personal repo `<login>/agent-sync-personal`) to the installation, so the recommended install is **All repositories**, which still removes the OAuth `repo` scope's reach into code (the App holds no Contents access beyond what we list, and can be limited per account), and shows in the coverage check. Accepting an invitation to someone else's repo gives the invitee access, but the App must also be installed on the *owner's* account for that repo to be reachable: an invitee's token cannot see a repo whose owner never installed the App. That is the hybrid limit: a group is usable with App auth only when its host installed the App on the repo, which the coverage check reports as missing.
-- The tokens are stored in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service such as GNOME Keyring or KWallet; Linux is beta) through the `keyring` crate, under service `claude-sync`, account = GitHub login, as one entry: a JSON object with the access token and, when GitHub sends them, the refresh token (`ghr_…`) and both expiry times. An entry saved by 0.1.1 or earlier is the bare access token and still loads. Tokens are never written to a file or a log.
+- The tokens are stored in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service such as GNOME Keyring or KWallet; Linux is beta) through the `keyring` crate, under service `agent-sync`, account = GitHub login, as one entry: a JSON object with the access token and, when GitHub sends them, the refresh token (`ghr_…`) and both expiry times. An entry saved by 0.1.1 or earlier is the bare access token and still loads. Tokens are never written to a file or a log.
 - **Token refresh.** When the OAuth App has expiring user tokens on, the access token lasts 8 hours and the refresh token 6 months. The app refreshes 5 minutes before the access token expires, and again after a `401`, with `POST https://github.com/login/oauth/access_token` (`grant_type=refresh_token`, `client_id`, `refresh_token`; no client secret, as in the device flow), then saves the new pair to the keychain and retries the call once. All GitHub calls of a sign-in share one session (`github::Session`), so concurrent calls wait for a single refresh instead of each spending the refresh token (GitHub rotates it on every use).
 - **Expired sign-in.** A `401` that a refresh cannot cure (no refresh token, or GitHub refuses it, e.g. `bad_refresh_token`) and that `GET /user` confirms means GitHub no longer accepts the sign-in. The app then signs out as *expired*: background GitHub calls (sync loop, update check, feedback outbox) stop, the dead tokens are removed from the keychain, the store and the groups stay, one notification says so, and the window shows "Your GitHub sign-in expired" with a **Sign in again** button instead of an error every minute. The tray says "Sign-in expired". Signing in again clears it and syncing resumes where it left off. A network error or a GitHub 5xx during a refresh is not an expiry: the call fails and the next pass tries again.
 - Each device signs in on its own. Signing out on one device does not affect the others.
 
 ## 4. Group repo
 
-A private repo on the host's account, created by the app. Default name `agent-sync-data` (for example `<owner>/agent-sync-data`). It gets the repo topic `claude-sync-group`, which is how the app recognises group repos.
+A private repo on the host's account, created by the app. Default name `agent-sync-data` (for example `<owner>/agent-sync-data`). It gets the repo topic `agent-sync-group`, which is how the app recognises group repos.
 
 The data repo is separate from this code repo. `MehdiMamas/agent-sync` is the app's public code repo; members are invited only to their group's data repo. The app reaches this repo only through the relay (updates, feedback).
 
 ```
-claude-sync.json        group file (below)
+agent-sync.json        group file (below)
 README.md               what this is and how to install the app (generated)
 CLAUDE.md               shared instructions, imported into each member's ~/.claude/CLAUDE.md
 settings.shared.json    keys merged into each member's ~/.claude/settings.json
@@ -64,7 +64,7 @@ plugins/<marketplace>/  shared plugin marketplaces (below)
 schedules.json          scheduled Claude Code jobs (§17); repo only, never placed in ~/.claude
 ```
 
-`claude-sync.json`:
+`agent-sync.json`:
 
 ```json
 {
@@ -90,7 +90,7 @@ A person's own `~/.claude/CLAUDE.md` often holds the very instructions a group w
 
 **Privacy.** The preview is the user's own text: everything outside the managed block (§7), without group import lines, the same text personal memory syncs (§16). Secrets are redacted with the §9 patterns before it is shown and again before it is committed, and the commit still goes through the secret scan. One line above the preview says: "Everyone in the group will see this text, so remove personal details such as emails, names and tokens." What is committed is what the preview holds after the user's edits.
 
-**No double instructions.** Once the group has the text, the managed block imports it, so Claude would read it twice. "Remove it from my own CLAUDE.md (it now comes from the group)" is on by default. It removes the shared lines (blank lines aside, trailing spaces ignored, each shared line once) from the user's own text only; the managed block and import lines stay. It runs only when this device applies the group's `CLAUDE.md` and the file is backed up to `~/.claude-sync/backups/<UTC time>/` first. With personal memory on, the shorter text reaches the person's other devices too; they get the instructions back from the group once they join it.
+**No double instructions.** Once the group has the text, the managed block imports it, so Claude would read it twice. "Remove it from my own CLAUDE.md (it now comes from the group)" is on by default. It removes the shared lines (blank lines aside, trailing spaces ignored, each shared line once) from the user's own text only; the managed block and import lines stay. It runs only when this device applies the group's `CLAUDE.md` and the file is backed up to `~/.agent-sync/app/backups/<UTC time>/` first. With personal memory on, the shorter text reaches the person's other devices too; they get the instructions back from the group once they join it.
 
 **Clashes.** Under the preview, the app lists the lines that would say the same thing as, or the opposite of, a line Claude already reads from that group or from the user's other groups (§7b), with the group's name and its line ("\"Always answer in English\" contradicts Acme team: \"Never answer in English\""). It is a warning: the user can still share.
 
@@ -120,11 +120,11 @@ A group can bundle Claude Code plugin marketplaces (issue #30). `plugins/<market
 
 ## 5. Membership as code
 
-Only the host changes the member list, even though the list lives in `claude-sync.json` in the group repo:
+Only the host changes the member list, even though the list lives in `agent-sync.json` in the group repo:
 
-1. The host adds or removes a login in the app. The app commits the change to `members` in `claude-sync.json`. A member has no add or remove control.
+1. The host adds or removes a login in the app. The app commits the change to `members` in `agent-sync.json`. A member has no add or remove control.
 2. The host's app reconciles on every sync: it invites (`PUT /repos/{o}/{r}/collaborators/{login}`, permission `pull`, read-only) every listed login that is not a collaborator and has no pending invitation, and removes collaborators and cancels pending invitations for logins no longer listed. The host is never removed. If the host's app is offline, reconciliation happens the next time it runs.
-3. GitHub sends the invitation by email and notification. The invitee's app (if installed) lists pending invitations to repos with the `claude-sync-group` topic (`GET /user/repository_invitations`) and offers **Accept**. When access appears, the app sets the group up on that device without further questions: snapshot, apply, start watching.
+3. GitHub sends the invitation by email and notification. The invitee's app (if installed) lists pending invitations to repos with the `agent-sync-group` topic (`GET /user/repository_invitations`) and offers **Accept**. When access appears, the app sets the group up on that device without further questions: snapshot, apply, start watching.
 4. A member whose access disappears gets the group's managed content removed from their devices (with a backup) and is told why.
 
 ### 5a. Only the host changes a group
@@ -138,11 +138,11 @@ Only the host changes the member list, even though the list lives in `claude-syn
 - **Transfer (host only).** The group screen has "Hand over the group": pick a current member and confirm. The app calls `POST /repos/{o}/{r}/transfer {new_owner}` (`Engine::transfer_group`, refused for non-members, for yourself and for non-hosts). GitHub emails the new owner, who must accept; until then nothing changes. Afterwards the new owner is the host and you are a member. Before asking, the app makes sure the former host's login is in `members`, so the new host's reconcile (§5) keeps their read access. GitHub also keeps the former owner as a collaborator of a transferred repo; the member list is what the app relies on.
 - **Following a move.** GitHub redirects a renamed or transferred repo. On every sync pass, before the groups are synced, the engine asks each joined repo for its current `full_name` (`GET /repos/{o}/{r}`, `crates/github/src/remote.rs`). If it differs from the stored id (case-insensitive), `actions::groups` moves every local trace to the new id: `groups/<old>/` and `conflicts/<old>/` (renamed, never deleted) and, in one store transaction, every row keyed by the repo (`groups`, `bases`, `base_files`, `review_items`, `jobs`, `notifications`, `conflicts`), where the id is replaced in place so the group order is kept (job tasks are registered again on the next job reconcile). Writes of the repo (commits, transfer, reconcile) always use the resolved new name, never the stale one.
 - **Resumable.** The steps are idempotent and the store transaction is committed last, so a run interrupted halfway (folder moved, store not yet updated) finishes on the next sync; an id that is already migrated is a no-op. The host role is recomputed on the next sync from the repo owner and the signed-in login, so it flips on its own. Other groups' stored collisions that name this group's owner are recomputed by their next sync.
-- **Notice.** The app shows one notification: "<old> moved to <new>; claude-sync follows it." (`SyncReport.moved`).
+- **Notice.** The app shows one notification: "<old> moved to <new>; agent-sync follows it." (`SyncReport.moved`).
 
 ### 5c. Proposals
 
-- **Setting.** A group has an optional `proposalMode` flag, stored in `claude-sync.json` in the group repo. Only the host can toggle it. Members, settings and the toggle itself stay direct host changes.
+- **Setting.** A group has an optional `proposalMode` flag, stored in `agent-sync.json` in the group repo. Only the host can toggle it. Members, settings and the toggle itself stay direct host changes.
 - **Mode off.** Nothing changes: members get `HostOnly` (§5a).
 - **Mode on.** Any change, from a member or the host, is pushed to a branch `proposal/<login>-<UTC yyyymmddHHMMSS>` and a pull request against the default branch is opened, titled `login@device: summary`. The ruleset (§5a) protects only the default branch, so members can push these branches.
 - **Proposals section.** The app lists open proposals with the author, the changed files with their diff, and the approvals. Each has **Approve** and **Decline**.
@@ -170,7 +170,7 @@ Pushing is only by **Share** (§5a): a pass never sends a local edit.
 
 **Merge, per file** (base B, local L, remote R):
 - L == B: take R. R == B: keep L (a local edit). L == R: nothing to do.
-- All three differ: if both are JSON objects (`settings.shared.json`, `claude-sync.json`), merge key by key three-way. A key both sides changed differently: remote wins. Otherwise it is a **conflict**: remote wins, the local version is saved to `~/.claude-sync/conflicts/<group>/<UTC time>/<path>` (a row in `conflicts`), and the app shows it.
+- All three differ: if both are JSON objects (`settings.shared.json`, `agent-sync.json`), merge key by key three-way. A key both sides changed differently: remote wins. Otherwise it is a **conflict**: remote wins, the local version is saved to `~/.agent-sync/conflicts/<group>/<UTC time>/<path>` (a row in `conflicts`), and the app shows it.
 - Deletes follow the same table, with "missing" as a value.
 
 **Pushing.** Create blobs, a tree on the parent's tree, a commit whose parent is the remote head, then `PATCH` the ref with `force: false`. A `422` (someone else pushed) means fetch, merge and try again, at most 3 times. Never force. Before any commit the secret scan (§9) runs on every added or changed file; a hit blocks the commit, names the file, line and pattern, and never prints the value. Commit messages are `<login>@<device>: <summary>`.
@@ -181,7 +181,7 @@ Pushing is only by **Share** (§5a): a pass never sends a local edit.
 
 - **One pipeline.** Every GitHub call goes through `crates/github/src/client.rs`. It retries connect failures, GET timeouts and GET 502/503/504 three times with a 0.5 s doubling wait, never retries a non-GET, and on a `401` renews the token once and asks `GET /user` before declaring the sign-in expired (§3).
 - **ETag cache.** An in-memory map of URL to ETag and body (256 entries, a new URL on a full cache clears it). A repeat GET sends `If-None-Match`; a `304` returns the cached body and costs nothing against the rate limit. Non-GET calls and answers without an ETag are never cached. The head ETag of each repo is also stored (`bases.etag`), so the first check after a restart can still get a `304`.
-- **Request counts.** Each request is counted by caller, endpoint (ids and names turned into placeholders) and result (`200`, `304`, `other`). Every core caller names itself with `with_caller("name", ...)`, else it counts as `other`. The shell flushes the counts into the `requests` table about once a minute; `claude-sync status --json` (`requests`) shows them.
+- **Request counts.** Each request is counted by caller, endpoint (ids and names turned into placeholders) and result (`200`, `304`, `other`). Every core caller names itself with `with_caller("name", ...)`, else it counts as `other`. The shell flushes the counts into the `requests` table about once a minute; `agent-sync status --json` (`requests`) shows them.
 - **Rate limits.** Kept per resource (`core`, `graphql`), read from `x-ratelimit-resource`. A `403` or `429` with `Retry-After`, a `403` naming the secondary limit (60 s), a `200` that used the last request (`x-ratelimit-remaining: 0`) set one "limited until" time for that resource. While it is ahead no request goes out; the schedule (§24) waits until the reset and the status carries `rateLimitedUntil`. The error reads "GitHub limit reached, resumes at <local time>".
 - **Budget.** The background tick checks the head of each group repo and the personal repo (conditional GET) and the open pull requests of each group. An idle hour at a one-minute tick with 3 groups and the personal repo costs 424 requests, all answered `304` (0 primary points). `crates/github/tests/idle.rs` and `bench.yml` fail when it is more. Slower checks: the rename check (`GET /repos/{o}/{r}`) once a day per group, pending invitations every 15 minutes, the member reconcile after a pull or push.
 - **Fetching only what changed.** Blobs are kept in memory by sha; only paths whose blob sha changed are downloaded. After a push the saved base is the pushed head, so the next tick does not read its own commit. The host's proposal check (§5c) reads a PR's files and reviews only when its head sha or `updated_at` changed.
@@ -191,19 +191,19 @@ Pushing is only by **Share** (§5a): a pass never sends a local edit.
 Moves the merged group state into `~/.claude` without touching anything it does not own.
 
 - **Managed files are copies, not links.** Copies work the same on every OS, need no admin rights, and let the app see local edits. The store (`base_files.local_hash`, §25) records every file the app wrote: path, group, SHA-256.
-- Targets: `skills/<name>/**` → `~/.claude/skills/<name>/**`; `agents/*.md`, `commands/*.md`, `output-styles/*.md` → the same folder under `~/.claude`; `plugins/<marketplace>/**` → `~/.claude-sync/marketplaces/<marketplace>/**` (outside `~/.claude`, so Claude Code's own plugin cache is never touched).
+- Targets: `skills/<name>/**` → `~/.claude/skills/<name>/**`; `agents/*.md`, `commands/*.md`, `output-styles/*.md` → the same folder under `~/.claude`; `plugins/<marketplace>/**` → `~/.agent-sync/app/marketplaces/<marketplace>/**` (outside `~/.claude`, so Claude Code's own plugin cache is never touched).
 - **Ownership rules.** The app writes or deletes a path only if the manifest says it owns it. A path that exists but is not in the manifest belongs to the user: the group file is skipped and reported as a collision. Two groups that ship the same path: the group higher in the list (§10) wins and the other is reported.
-- **Marketplaces.** The folder under `~/.claude-sync/marketplaces/` is the app's, so a stray file in the way is backed up and replaced, not reported. A marketplace belongs to the group highest in the list that ships it: a lower group gets a collision on `plugins/<marketplace>` and none of its files for it are placed. When the owner leaves, or another group is moved above it (§10), the next sync of the other group takes it over. The manifest records the owner of each marketplace and the `settings.json` entry the app set for it (§8).
+- **Marketplaces.** The folder under `~/.agent-sync/app/marketplaces/` is the app's, so a stray file in the way is backed up and replaced, not reported. A marketplace belongs to the group highest in the list that ships it: a lower group gets a collision on `plugins/<marketplace>` and none of its files for it are placed. When the owner leaves, or another group is moved above it (§10), the next sync of the other group takes it over. The manifest records the owner of each marketplace and the `settings.json` entry the app set for it (§8).
 - **Reload.** Claude Code reads plugins when a session starts. When an apply, join or leave changes a plugin file or a marketplace entry, the sync report carries `pluginsChanged` and the app says: "Plugins changed. Run /reload-plugins in open Claude Code sessions, or restart them."
-- **CLAUDE.md.** Each device keeps its own copy of the group's `CLAUDE.md` at `~/.claude-sync/groups/<owner>__<repo>/CLAUDE.md`. Changes other members make reach it only when the user accepts them (§7a). `~/.claude/CLAUDE.md` gets one managed block at the top, with one import line per group:
+- **CLAUDE.md.** Each device keeps its own copy of the group's `CLAUDE.md` at `~/.agent-sync/app/groups/<owner>__<repo>/CLAUDE.md`. Changes other members make reach it only when the user accepts them (§7a). `~/.claude/CLAUDE.md` gets one managed block at the top, with one import line per group:
   ```
   <!-- claude-sync:begin (managed, do not edit inside) -->
-  @~/.claude-sync/groups/<owner>__agent-sync-data/CLAUDE.md
+  @~/.agent-sync/groups/<owner>__agent-sync-data/CLAUDE.md
   <!-- claude-sync:end -->
   ```
   Everything outside the block is the user's. Lines that say the same thing as, or the opposite of, a line in another group or the user's own text are listed on the group page (§7b).
-- **Local edits.** A file watcher (debounced, 2 s) on managed paths compares hashes against the manifest. A changed managed file shows a notice: **Share with group** (commit it; the host only, §5a), or **Undo** (restore the group's version). There is no per-device opt-out. A manifest from an older version that lists paths this device had opted out of is migrated on its first apply: each such path follows the group again, the local copy goes to `~/.claude-sync/backups/<UTC time>/`, and one notice lists them. A new local skill can be shared from the app (host only). The watcher also covers `~/.claude-sync/marketplaces/`: an edited plugin file, or a new file inside a marketplace folder a group placed, gets the same notice, and Share commits it under `plugins/<marketplace>/`. Undo of a new file removes it (a copy goes to the backups).
-- Every write goes through write-to-temp-then-rename. Before the first change to an existing user file (`CLAUDE.md`, `settings.json`) the app copies it to `~/.claude-sync/backups/<UTC time>/`.
+- **Local edits.** A file watcher (debounced, 2 s) on managed paths compares hashes against the manifest. A changed managed file shows a notice: **Share with group** (commit it; the host only, §5a), or **Undo** (restore the group's version). There is no per-device opt-out. A manifest from an older version that lists paths this device had opted out of is migrated on its first apply: each such path follows the group again, the local copy goes to `~/.agent-sync/app/backups/<UTC time>/`, and one notice lists them. A new local skill can be shared from the app (host only). The watcher also covers `~/.agent-sync/app/marketplaces/`: an edited plugin file, or a new file inside a marketplace folder a group placed, gets the same notice, and Share commits it under `plugins/<marketplace>/`. Undo of a new file removes it (a copy goes to the backups).
+- Every write goes through write-to-temp-then-rename. Before the first change to an existing user file (`CLAUDE.md`, `settings.json`) the app copies it to `~/.agent-sync/app/backups/<UTC time>/`.
 
 ## 7a. Reviewing changes to a group's CLAUDE.md
 
@@ -217,7 +217,7 @@ A person can be in several groups, and a line from one group's `CLAUDE.md` may b
 - A mix: the app reads `CLAUDE.md` at each commit (at most 20) and splits the change per commit, so the user's own steps apply and the others' wait. Past 20 commits, or when one of them cannot be read, the whole change is attributed to the last other member and waits.
 - The history cannot be read at all: the change waits as "Someone"'s. Nothing applies unasked.
 
-**State.** Per group in `~/.claude-sync/groups/<owner>__<repo>/claude-md-review.json` (`format: 2`, written atomically): `group` (the group's text as last seen), `accepted` (the group's text with this user's decisions applied), the pending items, the declined items (at most 500 kept), and this device's `review` choice (`null`: follow the group; format 1 files, which could not tell a choice from the old default, load as `null`). The copy that Claude Code imports holds `accepted`. The file watcher ignores the review file, and local edits (§7) are measured against `accepted`, so a declined line never shows as a local edit.
+**State.** Per group in `~/.agent-sync/groups/<owner>__<repo>/claude-md-review.json` (`format: 2`, written atomically): `group` (the group's text as last seen), `accepted` (the group's text with this user's decisions applied), the pending items, the declined items (at most 500 kept), and this device's `review` choice (`null`: follow the group; format 1 files, which could not tell a choice from the old default, load as `null`). The copy that Claude Code imports holds `accepted`. The file watcher ignores the review file, and local edits (§7) are measured against `accepted`, so a declined line never shows as a local edit.
 
 **Accept and decline.** Accept patches the item into `accepted` and the copy. Decline leaves both alone and remembers the item: the app never asks about it again, and the next change in the same place is a new item. A deleted line the user declined stays in their copy. A line the user declined to add stays out.
 
@@ -225,7 +225,7 @@ A person can be in several groups, and a line from one group's `CLAUDE.md` may b
 
 **The user's own edits.** An unshared edit of the copy stays; an accepted item is patched into it. Undo (§7) returns the copy to `accepted`, not to the group's text. **Use the group's version** (group page, shown when the copy differs from the group's text and nothing is pending) sets `accepted` and the copy to the group's text and forgets the declined items.
 
-**The switch.** "Auto-accept CLAUDE.md changes" on the group page is the group's setting, `autoAcceptClaudeMd` in `claude-sync.json`, on by default (an absent key counts as on, so existing groups get it as members update). Only the host can change it (`Error::HostOnly` for a member); it is committed as `<login>@<device>: auto-accept CLAUDE.md on` or `off` (fetch and try again on a concurrent push, §6). On: every device applies other members' changes to its copy at once. Off: each member reviews them first, as above. Each device can override this on the group page ("On this device": follow the group, review first, or auto-accept); the choice is kept only on that device. A device reviews when its choice says so, else when the group's setting is off; if the group file cannot be read, auto-accept applies. When review turns off for a device, by its own choice or because the group turned on auto-accept, the items pending are accepted in that sync (the app asks first when the user changes their own choice). Past declines stay declined.
+**The switch.** "Auto-accept CLAUDE.md changes" on the group page is the group's setting, `autoAcceptClaudeMd` in `agent-sync.json`, on by default (an absent key counts as on, so existing groups get it as members update). Only the host can change it (`Error::HostOnly` for a member); it is committed as `<login>@<device>: auto-accept CLAUDE.md on` or `off` (fetch and try again on a concurrent push, §6). On: every device applies other members' changes to its copy at once. Off: each member reviews them first, as above. Each device can override this on the group page ("On this device": follow the group, review first, or auto-accept); the choice is kept only on that device. A device reviews when its choice says so, else when the group's setting is off; if the group file cannot be read, auto-accept applies. When review turns off for a device, by its own choice or because the group turned on auto-accept, the items pending are accepted in that sync (the app asks first when the user changes their own choice). Past declines stay declined.
 
 **Telling the user.** A sync that finds new items sends one notification per group ("ana changed Friends's CLAUDE.md: 1 addition, 1 removal to review"). The tray tooltip and the nav show the number waiting, the Groups list tags the group, and the group page lists each item with its author, time, commit message and lines, with Accept and Decline (and Accept all / Decline all).
 
@@ -263,7 +263,7 @@ At most 200 clashes are listed. Each has an id that stays the same while both si
 `settings.shared.json` is merged into `~/.claude/settings.json`, with ownership so removals work (code: `crates/engine/src/settings.rs`):
 
 - Objects merge key by key. Arrays get the shared items they lack, appended after local items. For plain values, the shared value wins.
-- `~/.claude-sync/settings-owned.json` records, per group, every value the app set (JSON pointer and value) and every array item it added.
+- `~/.agent-sync/app/settings-owned.json` records, per group, every value the app set (JSON pointer and value) and every array item it added.
 - A key or array item the group no longer has is removed locally **only if** the local value still equals what the app set. If the user changed it, it stays, and the app offers to share the user's value with the group.
 - Two groups that set the same plain value differently: the group higher in the list wins (§10) and the clash is listed on both group pages (§7b), where the user can pick the other group's value instead.
 - If either file is not one JSON object, nothing is merged and the app says so. If the result equals the current file, nothing is written.
@@ -271,7 +271,7 @@ At most 200 clashes are listed. Each has an id that stays the same while both si
 
 Plugins and marketplaces:
 
-- A marketplace bundled under `plugins/<marketplace>/` (§4) is registered by the app, not by `settings.shared.json`: apply sets `extraKnownMarketplaces.<marketplace>` in `~/.claude/settings.json` to `{"source": {"source": "directory", "path": "<absolute path of ~/.claude-sync/marketplaces/<marketplace>>"}}`. The path is this machine's, so the value never goes through `settings.shared.json` and is never offered for sharing.
+- A marketplace bundled under `plugins/<marketplace>/` (§4) is registered by the app, not by `settings.shared.json`: apply sets `extraKnownMarketplaces.<marketplace>` in `~/.claude/settings.json` to `{"source": {"source": "directory", "path": "<absolute path of ~/.agent-sync/app/marketplaces/<marketplace>>"}}`. The path is this machine's, so the value never goes through `settings.shared.json` and is never offered for sharing.
 - That value is the app's. It replaces a different local value for the same name (for example a `directory` source pointing at a local checkout); `settings.json` is backed up first and the report says so. It also wins over the same key in any group's `settings.shared.json`, which is reported and not applied. It is removed when the marketplace leaves the group or the group is removed, but only while it still holds the value the app set.
 - `enabledPlugins` (and any marketplace not bundled in the repo) stay in `settings.shared.json` and merge as above. A marketplace that is not bundled needs a source that works on every machine, such as `github`; a `directory` source there is a path on one machine.
 
@@ -282,15 +282,15 @@ Patterns in `crates/engine/src/secrets.rs`: `github_pat_…`, `sk-ant-…`, `ghp
 ## 10. Local state
 
 ```
-~/.claude-sync/
-  claude-sync.db         the store: groups and their order, bases, review items, jobs, notifications,
+~/.agent-sync/app/
+  agent-sync.db         the store: groups and their order, bases, review items, jobs, notifications,
                          conflicts, request counts, feedback queue, settings rows (§25)
   groups/<owner>__<repo>/CLAUDE.md   this device's accepted copy of the group's CLAUDE.md (§7, §7a)
   marketplaces/<name>/   plugin marketplaces bundled in a group repo (§4, §7), each with a COMMIT file
   machines/<id>.json     this device's SSH record (§21)
   jobs/<id>/             run lock and last-run.json of a job (§17)
   conflicts/  backups/   saved local versions and files backed up before a change
-  logs/                  claude-sync.<UTC date>.log (redacted, 7 kept); logs/jobs/<id>/<UTC stamp>.log is job output
+  logs/                  agent-sync.<UTC date>.log (redacted, 7 kept); logs/jobs/<id>/<UTC stamp>.log is job output
   sync.lock              one sync at a time, app and CLI (§6)
   daemon.lock, daemon.owner   one daemon per machine (§26)
   token                  the CLI's sign-in file, mode 0600 (headless only, §3)
@@ -304,6 +304,8 @@ The v1 files (`state.json`, `manifest.json`, `groups/<id>/base/`, ...) are never
 
 v0 (the bash CLI) is no longer migrated: a `~/.claude-sync` that is a git clone is not touched, and the user installs 2.0.0 and joins their groups again.
 
+**The rename from claude-sync (agent-sync-data#2083).** `~/.agent-sync` belongs to the agent-sync-data script runner, so the app's state lives in `~/.agent-sync/app/` and nothing else there is written, moved or deleted. On the first start (CLI and app, `crates/fs/src/compat.rs`, before anything opens the state folder) `~/.claude-sync` (or its `app/` folder when it is a v0 clone) is moved there, `claude-sync.db` and the logs get their new names, `~/.ssh/claude-sync.conf` becomes `agent-sync.conf` with the `Include` line fixed; the app also moves the keychain item from service `claude-sync` to `agent-sync` (copy, read back, then delete) and re-registers start at login. Every step checks first, so a second run changes nothing; when both folders exist the new one is used and the old one is left alone. Still read, never written: `claude-sync.json` and `claude-sync-personal.json` (group and personal marker), the topic `claude-sync-group`, the repo `claude-sync-personal`, the `CLAUDE_SYNC_*` environment variables (one warning), the old crontab lines, systemd unit and OS tasks of group jobs (replaced or removed when the new ones are made). Kept under their old names on purpose, because other devices and older versions read them in shared files: the managed-block and peers markers, `claude-sync: allow-secret`, the host-lock ruleset name, `state/claude-sync/choices.json` in the personal repo, the `claude-sync:<host>` comment of authorized keys.
+
 ## 11. App
 
 - **Tauri 2**, Rust shell plus a React and TypeScript window (`app/ui`). Tray icon with: status, Sync now, Open, Notifications (N) while N are unread, Pause, Send feedback, Quit. Single instance. Starts at login (autostart plugin, on by default, can be turned off).
@@ -316,8 +318,8 @@ v0 (the bash CLI) is no longer migrated: a `~/.claude-sync` that is a git clone 
 
   The bell next to the app name opens the Notifications screen: newest first, relative time (full time on hover), kind, and the group's name, which links to the group. Opening the screen marks everything read; notifications that arrive while it is open are marked read once the window has focus. **Mark all as read** and **Clear** are there too. Clicking a desktop notification opens that screen (Windows: only while the toast is on screen, not from the Action Center; macOS: from the banner or Notification Center).
 
-  Windows shows toasts under the app's AppUserModelID, which is the bundle identifier `com.mehdimamas.claudesync`; the NSIS installer's Start menu shortcut carries the same id, so the toasts are named and iconed as claude-sync. A dev build (`target/debug`) has no such shortcut, and the plugin falls back to PowerShell's id, so dev toasts show as "Windows PowerShell". On macOS the plugin posts through `NSUserNotificationCenter` as the signed bundle; dev builds post as Terminal.
-- Logs: `tracing` to `~/.claude-sync/logs/claude-sync.log`, rotated daily, 7 kept, redacted (§9).
+  Windows shows toasts under the app's AppUserModelID, which is the bundle identifier `com.mehdimamas.agentsync`; the NSIS installer's Start menu shortcut carries the same id, so the toasts are named and iconed as agent-sync. A dev build (`target/debug`) has no such shortcut, and the plugin falls back to PowerShell's id, so dev toasts show as "Windows PowerShell". On macOS the plugin posts through `NSUserNotificationCenter` as the signed bundle; dev builds post as Terminal.
+- Logs: `tracing` to `~/.agent-sync/app/logs/agent-sync.log`, rotated daily, 7 kept, redacted (§9).
 
 ## 12. Relay (Vercel, free tier)
 
@@ -338,7 +340,7 @@ Plain TypeScript functions, no framework. Env:
 
 **`GET /api/download/<asset-id>`.** Asks GitHub for the asset with `Accept: application/octet-stream` and `redirect: manual`, then returns that `302` to the short-lived signed URL. Bytes never pass through Vercel.
 
-**`GET /install`.** A self-contained HTML page. Signed out: **Sign in with GitHub** (`/api/install/login` → GitHub OAuth web flow, scope `read:user`, random `state` in a 10-minute HttpOnly cookie; `/api/install/callback` checks it, exchanges the code, reads the login with `GET /user`, discards the token and sets a 1-day session cookie signed with HMAC-SHA256 and `INSTALL_SESSION_SECRET`). Signed in and not in `BLOCKED_GITHUB_USERS`: the version of the latest release, buttons for its Windows `-setup.exe` and macOS `.dmg` (served by `/api/download/<asset-id>`, which accepts the session cookie as well as a bearer token) and the macOS first-run steps (Done, then Privacy & Security, Open Anyway; fallback `xattr -dr com.apple.quarantine /Applications/claude-sync.app`). A blocked login is told it isn't on the list yet.
+**`GET /install`.** A self-contained HTML page. Signed out: **Sign in with GitHub** (`/api/install/login` → GitHub OAuth web flow, scope `read:user`, random `state` in a 10-minute HttpOnly cookie; `/api/install/callback` checks it, exchanges the code, reads the login with `GET /user`, discards the token and sets a 1-day session cookie signed with HMAC-SHA256 and `INSTALL_SESSION_SECRET`). Signed in and not in `BLOCKED_GITHUB_USERS`: the version of the latest release, buttons for its Windows `-setup.exe` and macOS `.dmg` (served by `/api/download/<asset-id>`, which accepts the session cookie as well as a bearer token) and the macOS first-run steps (Done, then Privacy & Security, Open Anyway; fallback `xattr -dr com.apple.quarantine /Applications/agent-sync.app`). A blocked login is told it isn't on the list yet.
 
 **`POST /api/feedback`.** JSON `{ title, description, kind: "bug"|"idea", appVersion, os, logs, screenshot? (base64 PNG or JPEG, ≤ 3 MB) }`.
 1. Redact `logs` again (§9) and cut them to the last 200 KB.
@@ -362,11 +364,11 @@ Rate limit per login: 5 feedback posts per hour (in memory; good enough for a ho
 ## 13. Updates and releases
 
 - **Desktop app.** `tauri-plugin-updater` reads `latest.json` of the newest GitHub release (`releases/latest/download/latest.json`) at start and every 6 hours (`app/src-tauri/src/update.rs`). A newer bundle downloads in the background and the plugin checks its minisign signature against the public key in `app/src-tauri/tauri.conf.json`; a bad signature is thrown away. A verified bundle installs when the app is idle (no sync, no open window), on **Restart to update** or on Quit. The engine only records the state (`Command::SetUpdate`). No token is sent: `latest.json` is a public file.
-- **Command line.** `claude-sync-cli update [--check]` (`crates/cli/src/update.rs`) finds the archive for this target in the release, checks its SHA-256 against the `.sha256` file and swaps the running binary. The release carries `claude-sync-cli-<target>.tar.gz` (`.zip` on Windows) for Linux (x86_64, aarch64), macOS (both) and Windows.
-- **Relay v1 routes.** Installs of 0.1.x and `claude-sync-cli` 0.1.x ask the relay: `GET /api/update?target=&arch=&current_version=` answers `204` or the updater JSON, `GET /api/download/<id>` redirects to the asset, `GET /install` redirects to the Releases page (group READMEs already in the field link to it). They stay unchanged so a 0.1.x install can update to 2.0.0 (§12); aarch64 Linux gets the CLI archive from the relay.
+- **Command line.** `agent-sync-cli update [--check]` (`crates/cli/src/update.rs`) finds the archive for this target in the release, checks its SHA-256 against the `.sha256` file and swaps the running binary. The release carries `agent-sync-cli-<target>.tar.gz` (`.zip` on Windows) for Linux (x86_64, aarch64), macOS (both) and Windows.
+- **Relay v1 routes.** Installs of 0.1.x and `agent-sync-cli` 0.1.x ask the relay: `GET /api/update?target=&arch=&current_version=` answers `204` or the updater JSON, `GET /api/download/<id>` redirects to the asset, `GET /install` redirects to the Releases page (group READMEs already in the field link to it). They stay unchanged so a 0.1.x install can update to 2.0.0 (§12); aarch64 Linux gets the CLI archive from the relay.
 - **Release** (steps in [releasing.md](releasing.md)): a PR bumps the version with `node scripts/bump-version.mjs <version>` (workspace `Cargo.toml`, `Cargo.lock`, `app/package.json`, `app/ui/package.json`; `tauri.conf.json` takes the Cargo version) and `ci.yml` checks it. After the merge the maintainer pushes the tag `v<version>`. `.github/workflows/release.yml` checks that the tag equals the version in those files, builds on GitHub-hosted runners in the environment `release` (required reviewers; it holds the signing secrets), signs the update bundles, builds `latest.json` with `scripts/make-latest-json.mjs`, checks the installer size (`scripts/check-installer-size.mjs`) and the signature (`scripts/verify-updater-sig.mjs`), and creates or updates a **pre-release**. Nothing reaches users until the maintainer marks it latest.
 - `scripts/release.ps1` builds, stages and verifies the Windows installer locally (`-DryRun` for a test build, `-Publish` to upload it to the draft). It calls `scripts/bump-version.mjs` for the version files.
-- A release build needs `CLAUDE_SYNC_RELAY_URL` and `CLAUDE_SYNC_GITHUB_CLIENT_ID` at compile time. The updater key has an empty password (`tauri build --ci`); locally it comes from `TAURI_SIGNING_PRIVATE_KEY` or `~/.claude-sync-keys/updater.key`.
+- A release build needs `AGENT_SYNC_RELAY_URL` and `AGENT_SYNC_GITHUB_CLIENT_ID` at compile time. The updater key has an empty password (`tauri build --ci`); locally it comes from `TAURI_SIGNING_PRIVATE_KEY` or `~/.claude-sync-keys/updater.key`.
 - The relay's update path is tested without GitHub or Vercel: `relay/dev/harness.ts` runs its handlers against a stub GitHub (`relay/test/e2e.test.ts`).
 - Code signing: `release.yml` signs the macOS app with Developer ID and notarizes it when the `APPLE_*` secrets are set; without them macOS needs right-click, Open the first time. Windows is not Authenticode-signed: SmartScreen shows once.
 - Linux (beta): `.deb` and `.AppImage` on `ubuntu-22.04`. The keychain uses the Secret Service backend (`keyring` with `sync-secret-service`, the `secret-service` feature of `crates/github`), so a session needs GNOME Keyring or KWallet. The headless CLI builds without that feature (`default-features = false`) and keeps its token in a file.
@@ -391,10 +393,10 @@ Rate limit per login: 5 feedback posts per hour (in memory; good enough for a ho
 
 **Two scopes.** A **group** shares how Claude works for everyone in it: settings, skills, mods, shared instructions (§4). **Personal memory** is one person's own: the text they wrote in `~/.claude/CLAUDE.md` and the memories Claude Code saved for them ("remember that I like apples"). Other members never want it, but the same person's other computers do. Personal memory goes only to that person's devices, the ones signed in to the same GitHub account. It never goes through a group repo, and nothing from a group goes into it.
 
-**Repo.** A private repo `<login>/agent-sync-personal`, created by the app the first time the user turns personal memory on. It has no `claude-sync-group` topic, so it is never listed as a group. The app refuses to use it if it is public or if its `claude-sync-personal.json` has a format the app does not know.
+**Repo.** A private repo `<login>/agent-sync-personal`, created by the app the first time the user turns personal memory on. It has no `agent-sync-group` topic, so it is never listed as a group. The app refuses to use it if it is public or if its `agent-sync-personal.json` has a format the app does not know.
 
 ```
-claude-sync-personal.json   {"format": 1, "newDevicesJoin": true}
+agent-sync-personal.json   {"format": 1, "newDevicesJoin": true}
 devices.json                {"devices": [{"id", "name", "os", "lastSeenUnix"}]}
 README.md                   what this is (generated)
 CLAUDE.md                   the user's own text of ~/.claude/CLAUDE.md
@@ -449,11 +451,11 @@ A v0 clone of the personal repo is not touched or imported; the user turns this 
 
 ## 11a. Command line
 
-The app binary is also the command line: `app/src-tauri/src/main.rs` hands the words to `claude-sync-cli`'s `run` (`crates/cli/src/run.rs`) before Tauri starts, so `claude-sync <command>` and `claude-sync-cli <command>` are one implementation over `claude-sync-actions`. Exit code: 0 done, 1 failed, 2 wrong usage; `--json` for machine output. After a change that the running app shows, the CLI sends `--refresh` to it (`crates/cli/src/refresh.rs`, a `ps` or `tasklist` check, never starting the app).
+The app binary is also the command line: `app/src-tauri/src/main.rs` hands the words to `agent-sync-cli`'s `run` (`crates/cli/src/run.rs`) before Tauri starts, so `agent-sync <command>` and `agent-sync-cli <command>` are one implementation over `agent-sync-actions`. Exit code: 0 done, 1 failed, 2 wrong usage; `--json` for machine output. After a change that the running app shows, the CLI sends `--refresh` to it (`crates/cli/src/refresh.rs`, a `ps` or `tasklist` check, never starting the app).
 
 Commands: `login` (device flow), `logout`, `groups`, `join <owner/repo>`, `leave`, `sync`, `status`, `personal status|enable|disable`, `ssh status|enable|disable|alias <name>`, `activity status|enable|disable`, `packs [list|setup|check|on|off <id>] [--group owner/repo]`, `review list|accept|undo <id>`, `daemon`, `service install|remove|status`, `update [--check]`, `version`. `run-job` is hidden: the OS tasks of group jobs call it.
 
-On macOS and Linux the release app links `~/.local/bin/claude-sync` to its binary at start (only if that folder exists and the name is free). On Windows the release exe is a GUI program, so PowerShell shows no output when called directly; pipe it (`& "$env:LOCALAPPDATA\claude-sync\claude-sync.exe" status --json | Out-String`, #149).
+On macOS and Linux the release app links `~/.local/bin/agent-sync` to its binary at start (only if that folder exists and the name is free). On Windows the release exe is a GUI program, so PowerShell shows no output when called directly; pipe it (`& "$env:LOCALAPPDATA\agent-sync\agent-sync.exe" status --json | Out-String`, #149).
 
 ## 17. Scheduled jobs
 
@@ -482,16 +484,16 @@ Strict validation; a bad job is skipped and listed on the group screen, never ha
 
 **Reconcile.** After every sync, at app start (checking that the tasks still exist) and after accept, toggle or leave: register accepted and enabled jobs, unregister the rest, drop the records of left groups. A group whose `schedules.json` can't be read keeps its tasks.
 
-**Runner.** The task runs the app binary headless: `claude-sync run-job <owner/repo> <id>` (no tray, no single-instance check; "Run now" adds `--now`). It takes `jobs/<id>/lock` (a lock older than the timeout plus 5 minutes is stale), skips with `skipped: offline` when `HEAD https://api.github.com` fails, and runs `claude -p <prompt> [args] --permission-mode <mode>` in `cwd` with `CREATE_NO_WINDOW`, killing the process tree at the timeout. `claude` is resolved at registration (`where.exe` on Windows, an `.exe` before a `.cmd`; known install folders and the login shell elsewhere) and again if that path is gone. Output goes to `logs/jobs/<id>/<UTC stamp>.log` (20 kept), the outcome to `jobs/<id>/last-run.json`. If the run wrote the report file, a desktop notification says so; clicking it opens the report on Windows. The task does not get `CLAUDE_SYNC_HOME`, so it always uses the default `~/.claude-sync`.
+**Runner.** The task runs the app binary headless: `agent-sync run-job <owner/repo> <id>` (no tray, no single-instance check; "Run now" adds `--now`). It takes `jobs/<id>/lock` (a lock older than the timeout plus 5 minutes is stale), skips with `skipped: offline` when `HEAD https://api.github.com` fails, and runs `claude -p <prompt> [args] --permission-mode <mode>` in `cwd` with `CREATE_NO_WINDOW`, killing the process tree at the timeout. `claude` is resolved at registration (`where.exe` on Windows, an `.exe` before a `.cmd`; known install folders and the login shell elsewhere) and again if that path is gone. Output goes to `logs/jobs/<id>/<UTC stamp>.log` (20 kept), the outcome to `jobs/<id>/last-run.json`. If the run wrote the report file, a desktop notification says so; clicking it opens the report on Windows. The task does not get `AGENT_SYNC_HOME`, so it always uses the default `~/.agent-sync`.
 
 **OS layer** (behind the `Scheduler` trait; tests use a fake and never register real tasks):
 
-- Windows: `schtasks /Create /F /TN "\claude-sync\<id>" /XML <file>`. Weekly calendar triggers, start when available, run on battery, `IgnoreNew` for overlapping runs, execution limit = timeout + 10 minutes, interactive token of the current user, hidden. `schtasks /Delete /F` to remove.
-- macOS: `~/Library/LaunchAgents/dev.claude-sync.job.<id>.plist` with `StartCalendarInterval`, then `launchctl bootout` / `bootstrap gui/<uid>`.
-- Linux: a systemd user timer. `~/.config/systemd/user/claude-sync-job-<id>.service` (oneshot, `ExecStart` = the app's `run-job`) and `.timer` (one `OnCalendar=[Mon,Thu ]*-*-* HH:MM:00` per time, `Persistent=true` so a missed run happens at the next start), enabled with `systemctl --user enable --now`. Without `systemctl --user` the screen says so and Accept is disabled. Debug builds use the prefix `claude-sync-dev-job-`. Beta: only the unit text is unit-tested; registering needs a runtime check on a Linux desktop.
-- Debug builds use `\claude-sync-dev\` and `dev.claude-sync.dev-job.`, so a dev run never touches the installed app's tasks. The ignored integration test uses `\claude-sync-test-<random hex>\`.
+- Windows: `schtasks /Create /F /TN "\agent-sync\<id>" /XML <file>`. Weekly calendar triggers, start when available, run on battery, `IgnoreNew` for overlapping runs, execution limit = timeout + 10 minutes, interactive token of the current user, hidden. `schtasks /Delete /F` to remove.
+- macOS: `~/Library/LaunchAgents/dev.agent-sync.job.<id>.plist` with `StartCalendarInterval`, then `launchctl bootout` / `bootstrap gui/<uid>`.
+- Linux: a systemd user timer. `~/.config/systemd/user/agent-sync-job-<id>.service` (oneshot, `ExecStart` = the app's `run-job`) and `.timer` (one `OnCalendar=[Mon,Thu ]*-*-* HH:MM:00` per time, `Persistent=true` so a missed run happens at the next start), enabled with `systemctl --user enable --now`. Without `systemctl --user` the screen says so and Accept is disabled. Debug builds use the prefix `agent-sync-dev-job-`. Beta: only the unit text is unit-tested; registering needs a runtime check on a Linux desktop.
+- Debug builds use `\agent-sync-dev\` and `dev.agent-sync.dev-job.`, so a dev run never touches the installed app's tasks. The ignored integration test uses `\agent-sync-test-<random hex>\`.
 
-**Uninstall.** The NSIS pre-uninstall hook (`app/src-tauri/windows/hooks.nsh`) runs `claude-sync.exe remove-jobs`, which deletes the tasks and keeps the acceptances, so a reinstall registers them again. Updates run no uninstaller, and the hook skips `/UPDATE` anyway. On macOS, deleting the app leaves the LaunchAgents; their runs fail until removed.
+**Uninstall.** The NSIS pre-uninstall hook (`app/src-tauri/windows/hooks.nsh`) runs `agent-sync.exe remove-jobs`, which deletes the tasks and keeps the acceptances, so a reinstall registers them again. Updates run no uninstaller, and the hook skips `/UPDATE` anyway. On macOS, deleting the app leaves the LaunchAgents; their runs fail until removed.
 
 ## 18. Group plugin install
 
@@ -517,23 +519,23 @@ Explains a collision (§7), a pending CLAUDE.md change (§7a) and incoming group
 
 Create it at GitHub, Settings, Developer settings, GitHub Apps, New GitHub App:
 
-- Name: `claude-sync-app-github` (App ID 5412185; slug `claude-sync-app-github`, built in as the default of `CLAUDE_SYNC_GITHUB_APP_SLUG`). Homepage URL: the repo URL.
+- Name: `claude-sync-app-github` (App ID 5412185; slug `claude-sync-app-github`, built in as the default of `AGENT_SYNC_GITHUB_APP_SLUG`). Homepage URL: the repo URL.
 - Callback URL: leave empty is not allowed for some forms; use `https://github.com/MehdiMamas/agent-sync`. Request user authorization (OAuth) during installation: off. Webhook: **Active off**.
 - **Enable Device Flow: on.** Expire user authorization tokens: **on** (the default; do not opt out).
 - Repository permissions: Administration **write**, Contents **write**, Pull requests **write**, Metadata read (automatic). Workflows: none.
 - Account permissions: **Repository creation: write** (needed for `POST /user/repos`). No email or other account permissions.
 - Where can this App be installed: **Any account** (friends install it on their own accounts).
-- The Client ID (public, not a secret) is built in as the default of `CLAUDE_SYNC_GITHUB_APP_CLIENT_ID`; set the variable only to point a build at another App. No client secret or private key exists (the app uses neither).
+- The Client ID (public, not a secret) is built in as the default of `AGENT_SYNC_GITHUB_APP_CLIENT_ID`; set the variable only to point a build at another App. No client secret or private key exists (the app uses neither).
 - Each user installs it with "All repositories" on their account, and the host installs it on any org that owns a group repo.
 
 **Settings UI.** Settings has a "GitHub App (beta)" card: a toggle for the `githubApp` setting (off by default, takes effect at next sign-in; disabled with "This build has no GitHub App" when `app_info.appClientIdMissing`). When on, an "Install the App" button calls `open_app_install` and `app_coverage` fills a list of group repos the App does not reach ("Not covered: owner/repo"). Code: `app/ui/src/screens/settings.ts`, `coverageLines` in `app/ui/src/copy.ts`.
 
 ## 21. Reaching your own machines over SSH (issue #166)
 
-Opt-in and personal: `sshPeers` `{on, ts}` in the choices file (§16), merged by its own `ts`, so it is on or off for every device of the account. `claude-sync-cli ssh enable|disable|status|alias <name>` (and the same in the app binary, §11a) only set the choice and this machine's alias; the sync pass does the work.
+Opt-in and personal: `sshPeers` `{on, ts}` in the choices file (§16), merged by its own `ts`, so it is on or off for every device of the account. `agent-sync-cli ssh enable|disable|status|alias <name>` (and the same in the app binary, §11a) only set the choice and this machine's alias; the sync pass does the work.
 
 - **Records.** Each device with the choice on writes `<state_dir>/machines/<machine-id>.json` (`id, name, alias, os, user, host, pubkey, ts`) and personal sync carries it as `machines/<id>.json` in the personal repo (`personal::is_personal_path` and `Kinds::syncs` accept it whatever kinds are chosen). It is rewritten only when a field other than `ts` changes. Without personal sync the records do not travel. `pubkey` is `~/.ssh/id_ed25519.pub`; `ssh-keygen` runs only when no key exists. `host` is `tailscale ip -4` or the host name. `alias` is `mac` on macOS, else `pc`, or the chosen one. On every pass a name counts as taken only by a record with a lower `id` (string order; `ts` is not used because every rewrite changes it), so the higher id moves to `-2`, `-3` and the lower id keeps its name without coordination.
-- **Apply** (`ssh_peers::apply`, after personal sync in the app loop and in the daemon, under the `ssh-peers` caller). For each other record whose alias, user, host and key pass the checks (only `ssh-ed25519` and `ecdsa-sha2-*` keys on one line, no options): a line in the managed block `# >>> claude-sync peers >>>` of `~/.ssh/authorized_keys` with `from="100.64.0.0/10,fd7a:115c:a1e0::/48",no-agent-forwarding,no-X11-forwarding` (skipped on Windows), and a `Host` entry in `~/.ssh/claude-sync.conf`. `~/.ssh/config` gets `Include claude-sync.conf` as its first line (top-level scope); `ssh_peers::host_names` gives each peer its `Host` name: the alias, or `<alias>-cs` when the user's own config already defines it, and while that name is a user Host, an earlier peer's name or an earlier `<name>-lan`, `-<first 4 chars of id>` and then `-2`, `-3` are appended; `status` shows these names. Lines outside the block are never touched; files are 0600, `~/.ssh` 0700.
+- **Apply** (`ssh_peers::apply`, after personal sync in the app loop and in the daemon, under the `ssh-peers` caller). For each other record whose alias, user, host and key pass the checks (only `ssh-ed25519` and `ecdsa-sha2-*` keys on one line, no options): a line in the managed block `# >>> claude-sync peers >>>` of `~/.ssh/authorized_keys` with `from="100.64.0.0/10,fd7a:115c:a1e0::/48",no-agent-forwarding,no-X11-forwarding` (skipped on Windows), and a `Host` entry in `~/.ssh/agent-sync.conf`. `~/.ssh/config` gets `Include agent-sync.conf` as its first line (top-level scope); `ssh_peers::host_names` gives each peer its `Host` name: the alias, or `<alias>-cs` when the user's own config already defines it, and while that name is a user Host, an earlier peer's name or an earlier `<name>-lan`, `-<first 4 chars of id>` and then `-2`, `-3` are appended; `status` shows these names. Lines outside the block are never touched; files are 0600, `~/.ssh` 0700.
 - **LAN fallback.** A record may carry `lan`, the device's private IPv4 address (read from a UDP socket that sends nothing; none on Windows or inside WSL, and only 10/8, 172.16/12 or 192.168/16, checked on publish and again on read). A writer with a LAN address also adds its private block to `from=` (`key_line`'s `lan_block`). On a non-Windows writer with `nc` on PATH, a peer with `lan` gets `HostKeyAlias <tailscale ip>` and a `ProxyCommand` that tries the Tailscale address (2 s) and then the LAN address, plus a `Host <name>-lan` entry (skipped when a user or other peer Host already has that name). Without `lan`, `nc` or on Windows the entry is unchanged.
 - **Off** removes the block, the Include line, the conf file and this device's record.
 - **Trust.** Records come only from the owner's private personal repo, which can already deliver `settings.json` hooks to every device. No sudo or admin rights.
@@ -541,13 +543,13 @@ Opt-in and personal: `sshPeers` `{on, ts}` in the choices file (§16), merged by
 
 ## Headless CLI and the shared loop
 
-`crates/cli` runs the same actor as the app without Tauri and without WebKit. It depends on `claude-sync-github` with `default-features = false` (no Linux keyring, no libdbus); `cargo test -p claude-sync-cli` builds exactly that.
+`crates/cli` runs the same actor as the app without Tauri and without WebKit. It depends on `agent-sync-github` with `default-features = false` (no Linux keyring, no libdbus); `cargo test -p agent-sync-cli` builds exactly that.
 
 - **Lock.** Every sync takes `<state>/sync.lock` (§6). The daemon also holds `<state>/daemon.lock` and writes `daemon.owner` (§26), so a cron check or a second start exits at once.
 - **Token.** `{login, tokens}` in `<state>/token`, mode 0600 (written through a temp file and renamed), the same JSON as v1. A refresh saves the new tokens; an expired refresh token deletes the file. The daemon reloads the file each pass, so a `login` or `logout` in another terminal takes effect without a restart.
 - **Loop.** `daemon` runs the actor (§24) with the same schedule as the app.
-- **Service.** `service install` writes `~/.config/systemd/user/claude-sync.service` (`Restart=on-failure`) when systemd runs, otherwise crontab lines `@reboot` and `*/5 * * * *`. The text is byte-for-byte v1's (`crates/cli/tests/service.rs`).
-- **Adopting an existing setup.** `join` backs up `CLAUDE.md` to `~/.claude-sync/backup/<time>/` and strips group text pasted outside the managed block before the first sync delivers it (`crates/cli/src/adopt.rs`).
+- **Service.** `service install` writes `~/.config/systemd/user/agent-sync-daemon.service` (`Restart=on-failure`, first line `# managed by agent-sync`; a unit without that line is never overwritten, disabled or removed. `agent-sync.service` and `agent-sync.timer` belong to the script runner) when systemd runs, otherwise crontab lines `@reboot` and `*/5 * * * *`. The text is v1's plus that first line (`crates/cli/tests/service.rs`).
+- **Adopting an existing setup.** `join` backs up `CLAUDE.md` to `~/.agent-sync/app/backup/<time>/` and strips group text pasted outside the managed block before the first sync delivers it (`crates/cli/src/adopt.rs`).
 - **Install.** `scripts/install-cli.sh` installs the release archive after checking its `.sha256`.
 
 ## 22. Sharing whether you are at the computer (issue #195, step 1)
@@ -559,7 +561,7 @@ Opt-in and personal: `activity` `{share, ts}` in the choices file (§16), off by
 - **File** `<state>/activity.json`: `{schema: 1, state, idleSeconds, updatedAt}`. Removed when sharing is off.
 - **Loop** (`activity::run_loop`): one pass every 30 s in the app (`background::start`) and in the daemon. A pass reads the choice first; off means the file is removed and no OS call is made. Idle cost: one OS call per 30 s, 0 to 12 small local writes per hour, no network.
 - **Settings:** the row "Share activity and presence" (`app/ui/src/screens/settings.ts`); the consent copy and the decision logic are in `app/ui/src/activity-consent.ts`. Commands `get_activity` and `set_activity`.
-- **Command line:** `claude-sync activity status|enable|disable` (app binary) and `claude-sync-cli activity status|enable|disable`.
+- **Command line:** `agent-sync activity status|enable|disable` (app binary) and `agent-sync-cli activity status|enable|disable`.
 
 ## 23. Opt-in packs
 
@@ -574,8 +576,8 @@ A group can offer **packs**: extras that need something on one computer (an app,
 - **Jobs** of a pack register only where the pack is on (`packs::job_gate` in `Jobs::reconcile`); the group screen lists them under the pack until then. Jobs in no pack are unchanged.
 - **Host carry-over** (D6): when the signed-in login owns the repo, the sync reads the catalog and `settings.json` *before* the apply merges the group's values (`packs::prepare`, called by `Engine::pull_push`), and gives every pack without a record a state: `on` when a plugin is `true` here, a job is accepted and on, or the pack has neither (its rule lines and files are in use); otherwise `off`, which stays off (reflect). No check runs. A machine that is offline across the switch does the same on its first sync, because the read comes first in the same pass.
 - **Setup** (`packs::launch`): "Set up with Claude" writes a small script into `<state>/packs-setup/` and opens a terminal on it: Windows Terminal or `cmd` on Windows, Terminal on macOS, the first terminal found on Linux. The script runs interactive `claude` in the pack folder with a short first message (`Read setup.md in this folder and help me set up ...`), normal permission mode, then writes a `.done` marker; the group screen sees it and runs the check. If Claude Code or a terminal is missing, the command to run by hand is shown.
-- **Commands.** The window sends the pack `Command`s of `crates/actions/src/model.rs` (`crates/actions/src/packs.rs`, launch in `launch.rs`); command line (app binary and `claude-sync-cli`): `packs [list | setup <id> | check <id> | on <id> | off <id>] [--group owner/repo] [--json]`; on a machine with no window `setup` runs `claude` in the same terminal, then the check, then asks `[y/N]`. Exit 0 done, 1 failed, 2 wrong usage. Both binaries use `crates/cli/src/run.rs`.
-- **Never nags** (D8): claude-sync says nothing about packs by itself: no notification, no badge.
+- **Commands.** The window sends the pack `Command`s of `crates/actions/src/model.rs` (`crates/actions/src/packs.rs`, launch in `launch.rs`); command line (app binary and `agent-sync-cli`): `packs [list | setup <id> | check <id> | on <id> | off <id>] [--group owner/repo] [--json]`; on a machine with no window `setup` runs `claude` in the same terminal, then the check, then asks `[y/N]`. Exit 0 done, 1 failed, 2 wrong usage. Both binaries use `crates/cli/src/run.rs`.
+- **Never nags** (D8): agent-sync says nothing about packs by itself: no notification, no badge.
 
 ## 24. Actor model
 
@@ -589,7 +591,7 @@ A group can offer **packs**: extras that need something on one computer (an app,
 
 ## 25. Store schema and migrations
 
-`crates/store/src/lib.rs`: SQLite (`rusqlite`, bundled) in `~/.claude-sync/claude-sync.db`, mode 0600 on Unix, WAL, foreign keys on. The engine sees it through the `Store` trait (key and bytes, the `settings` table); the actions use the typed tables.
+`crates/store/src/lib.rs`: SQLite (`rusqlite`, bundled) in `~/.agent-sync/app/agent-sync.db`, mode 0600 on Unix, WAL, foreign keys on. The engine sees it through the `Store` trait (key and bytes, the `settings` table); the actions use the typed tables.
 
 | Table | What |
 |---|---|
@@ -605,11 +607,11 @@ A group can offer **packs**: extras that need something on one computer (an app,
 | `feedback_queue` | reports waiting to be sent (§12) |
 | `settings` | key to JSON value (§10) |
 
-**Migrations.** `MIGRATIONS` is a list of SQL scripts; `PRAGMA user_version` says how many ran. `open` runs the missing ones, each in a transaction that also bumps `user_version`. A database whose version is higher than the build knows is refused with "store.db is schema N, this build knows up to M; update claude-sync", never opened read-write. A new migration is a new list entry; an entry is never edited once released.
+**Migrations.** `MIGRATIONS` is a list of SQL scripts; `PRAGMA user_version` says how many ran. `open` runs the missing ones, each in a transaction that also bumps `user_version`. A database whose version is higher than the build knows is refused with "store.db is schema N, this build knows up to M; update agent-sync", never opened read-write. A new migration is a new list entry; an entry is never edited once released.
 
 ## 26. The v1 hand-over and import
 
-2.0.0 keeps its data in `claude-sync.db`; the 0.1.x files are read once and never written, moved or deleted, so a downgrade starts from them as they were.
+2.0.0 keeps its data in `agent-sync.db`; the 0.1.x files are read once and never written, moved or deleted, so a downgrade starts from them as they were.
 
 - **Import.** `store::import_v1` runs only into an empty store (no report, no import marker) and only while the caller holds `daemon.lock`. Every v1 file is classified (`classify`): read into the store, left in place (base trees, `packs-setup/`, logs, backups), or unknown (the fixture test fails on an unknown file). A file that cannot be read is skipped and named on the sign-in screen ("Could not read N of M old v1 files"); nothing is deleted. The choices come from `~/.claude/personal-state/claude-sync/choices.json`. Values not modelled as tables are kept whole as `settings` rows `v1/<path>`. The first v2 pass is never a first sync: the bases point at the v1 base trees.
 - **Hand-over.** A 0.1.x daemon may hold `daemon.lock`. `crates/actions/src/handover.rs`: a v2 start that finds the lock held by a process that is not a live v2 daemon takes it for a v1 daemon. It waits for the v1 pass to end (`sync.lock`), stops the process and polls the lock, all within 30 s. A v1 daemon that does not stop leaves a note (its pid and the command that ends it), nothing is imported and nothing is written; the sign-in screen offers Try again. When the hand-over stopped a systemd service, the unit is restarted so the machine does not stay without a daemon. The process list and the kill go through the `Procs` trait, so tests never touch real processes.
@@ -618,7 +620,7 @@ A group can offer **packs**: extras that need something on one computer (an app,
 
 ## 27. The move to the scheduled runner (slim-down Phase 3)
 
-`crates/actions/src/runner.rs`. The group `MehdiMamas/claude-sync-data` (also under its new name `agent-sync-data`) is delivered from here until the machine runs `scripts/agent-sync.sh` of agent-sync-data, scheduled per user (launchd, a systemd user timer, a Windows scheduled task through Git Bash; no admin). Every step runs on a background thread (never on the sync path) and the next sync takes its result. Phase is the store key `runner/phase`; once per machine:
+`crates/actions/src/runner.rs`. The group `MehdiMamas/agent-sync-data` (also under its new name `agent-sync-data`) is delivered from here until the machine runs `scripts/agent-sync.sh` of agent-sync-data, scheduled per user (launchd, a systemd user timer, a Windows scheduled task through Git Bash; no admin). Every step runs on a background thread (never on the sync path) and the next sync takes its result. Phase is the store key `runner/phase`; once per machine:
 
 1. **Ready?** Tools are looked up on the login shell's PATH (the same `login_shell_path` the jobs use), and that PATH is passed to the installer. Needed: `bash` (Windows: Git Bash, found beside `git`, via `git --exec-path`, and in the usual Program Files, LocalAppData and Scoop dirs, never the WSL stub), `git` (macOS: `/usr/bin/git` counts as missing while `xcode-select -p` fails), `node`, and a sign-in to the private repo: `gh auth status` when `gh` is installed (the runner uses only gh's login then), else a stored git credential checked with `git ls-remote`. Every git call sets `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`, so no window appears. Not ready: the old delivery goes on and one notice says what to install or run.
 2. **Transition install.** Clone agent-sync-data (`~/.agent-sync/agent-sync-data`) and run `install-agent-sync.sh` with `AGENT_SYNC_FEATURES=rules,hooks AGENT_SYNC_KEEP_OLD=1`: the runner delivers rules and hooks beside this app's block. Never while the runner's `~/.agent-sync/sync.lock` is held. No `applied` stamp 6 hours later: a notice and a new install.

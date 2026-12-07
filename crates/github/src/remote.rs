@@ -2,8 +2,8 @@
 //! blob sha changed are downloaded (kept in memory by sha), and a push is blobs, one tree on
 //! the parent's tree, one commit, then a non-forced ref move.
 use crate::{Client, Error};
-use claude_sync_engine::plan::FileSet;
-use claude_sync_engine::traits::{Head, IoError, IoResult, Remote};
+use agent_sync_engine::plan::FileSet;
+use agent_sync_engine::traits::{Head, IoError, IoResult, Remote};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 

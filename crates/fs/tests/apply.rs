@@ -1,7 +1,7 @@
-use claude_sync_fs::apply::*;
-use claude_sync_fs::pass::SyncLock;
-use claude_sync_fs::Home;
-use claude_sync_store::Db;
+use agent_sync_fs::apply::*;
+use agent_sync_fs::pass::SyncLock;
+use agent_sync_fs::Home;
+use agent_sync_store::Db;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -9,16 +9,16 @@ fn setup() -> (tempfile::TempDir, Home, Db) {
     let t = tempfile::tempdir().unwrap();
     let h = Home::under(t.path());
     std::fs::create_dir_all(&h.state).unwrap();
-    let db = Db::open(&h.state.join("claude-sync.db")).unwrap();
+    let db = Db::open(&h.state.join("agent-sync.db")).unwrap();
     (t, h, db)
 }
 
 #[cfg(unix)]
 #[test]
 fn nothing_is_written_through_a_link_and_the_mode_is_kept() {
-    use claude_sync_engine::traits::Disk;
-    use claude_sync_fs::atomic::write_atomic;
-    use claude_sync_fs::{FsDisk, Scope};
+    use agent_sync_engine::traits::Disk;
+    use agent_sync_fs::atomic::write_atomic;
+    use agent_sync_fs::{FsDisk, Scope};
     use std::os::unix::fs::{symlink, PermissionsExt};
     let (t, h, _db) = setup();
     let outside = t.path().join("outside");
@@ -52,7 +52,7 @@ fn the_block_holds_group_imports_and_the_users_text_stays() {
     assert!(update_block(&h, &[("acme/team".into(), false)], 10).unwrap());
     let t = std::fs::read_to_string(h.claude.join("CLAUDE.md")).unwrap();
     assert!(
-        t.contains("my own rules") && t.contains("claude-sync/groups/acme__team/CLAUDE.md"),
+        t.contains("my own rules") && t.contains("agent-sync/app/groups/acme__team/CLAUDE.md"),
         "{t}"
     );
     assert!(
@@ -148,7 +148,7 @@ fn settings_that_are_not_an_object_are_never_touched() {
         &BTreeSet::new(),
         1,
     );
-    assert_eq!(r.err().as_deref(), Some(claude_sync_fs::NOT_OBJECT_LOCAL));
+    assert_eq!(r.err().as_deref(), Some(agent_sync_fs::NOT_OBJECT_LOCAL));
     assert_eq!(
         std::fs::read_to_string(h.claude.join("settings.json")).unwrap(),
         "[1]"
@@ -166,7 +166,7 @@ fn the_sync_lock_is_shared_and_a_second_pass_finds_it_busy() {
 
 #[test]
 fn v1_owned_file_is_converted_so_the_first_pass_keeps_user_edits_and_drops_old_keys() {
-    use claude_sync_store::{import_v1, DaemonLockHeld};
+    use agent_sync_store::{import_v1, DaemonLockHeld};
     let (t, h, db) = setup();
     let sync = t.path().join("v1sync");
     std::fs::create_dir_all(&sync).unwrap();
@@ -248,7 +248,7 @@ fn ungated_group_edits_make_no_backup_but_a_local_edit_makes_one() {
         .unwrap();
     }
     assert_eq!(backup_files(&h), 0, "group edits alone");
-    let copy = claude_sync_fs::apply::copy_path(&h, "acme/team", "CLAUDE.md");
+    let copy = agent_sync_fs::apply::copy_path(&h, "acme/team", "CLAUDE.md");
     std::fs::write(&copy, "my edit\n").unwrap();
     write_claude_md_copy(&h, "acme/team", Some(b"e\n"), None, &[], 900).unwrap();
     assert_eq!(backup_files(&h), 1, "the local edit");

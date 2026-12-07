@@ -1,4 +1,4 @@
-# Releasing claude-sync
+# Releasing agent-sync
 
 The design is in [architecture.md §13](architecture.md#13-updates-and-releases). This is the checklist.
 
@@ -6,18 +6,18 @@ A release is a GitHub release `v<version>` on `MehdiMamas/agent-sync` with these
 
 | Asset | Runner |
 |---|---|
-| `claude-sync_<version>_windows_x86_64-setup.exe` | `windows-latest` |
-| `claude-sync_<version>_windows_x86_64-setup.exe.sig` | `windows-latest` |
-| `claude-sync_<version>_darwin_universal.app.tar.gz` | `macos-latest` |
-| `claude-sync_<version>_darwin_universal.app.tar.gz.sig` | `macos-latest` |
-| `claude-sync_<version>_darwin_universal.dmg` | `macos-latest` |
-| `claude-sync_<version>_linux_x86_64.AppImage` (+ `.sig`) and `.deb` | `ubuntu-24.04` |
-| `claude-sync-cli-<triple>.tar.gz` (`.zip` on Windows) and `.sha256`, for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc` | one runner per triple |
+| `agent-sync_<version>_windows_x86_64-setup.exe` | `windows-latest` |
+| `agent-sync_<version>_windows_x86_64-setup.exe.sig` | `windows-latest` |
+| `agent-sync_<version>_darwin_universal.app.tar.gz` | `macos-latest` |
+| `agent-sync_<version>_darwin_universal.app.tar.gz.sig` | `macos-latest` |
+| `agent-sync_<version>_darwin_universal.dmg` | `macos-latest` |
+| `agent-sync_<version>_linux_x86_64.AppImage` (+ `.sig`) and `.deb` | `ubuntu-24.04` |
+| `agent-sync-cli-<triple>.tar.gz` (`.zip` on Windows) and `.sha256`, for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc` | one runner per triple |
 | `latest.json` | `ubuntu-latest`, from the `.sig` files (`scripts/make-latest-json.mjs`) |
 
 `latest.json` is what the app's updater (`tauri-plugin-updater`) reads from `releases/latest/download/latest.json`. Platforms: `windows-x86_64` (setup.exe), `darwin-aarch64` and `darwin-x86_64` (both the universal `.app.tar.gz`), `linux-x86_64` (AppImage). There is no `linux-aarch64`: the command line there reads only `version`.
 
-The workflow only ever creates or updates a **pre-release**. GitHub's `releases/latest` (what the app, `claude-sync-cli update` and the relay read) skips pre-releases, so nothing reaches users until you mark it latest in the last step.
+The workflow only ever creates or updates a **pre-release**. GitHub's `releases/latest` (what the app, `agent-sync-cli update` and the relay read) skips pre-releases, so nothing reaches users until you mark it latest in the last step.
 
 ## Once
 
@@ -39,8 +39,8 @@ All of this is in place on `MehdiMamas/agent-sync`. The list is here for a new k
 
   A job in the environment sees both levels. Without any `APPLE_*` secret the macOS build is unsigned and the run's summary says so; with only some of them the macOS job fails.
 - Repository variables (Settings → Secrets and variables → Actions → Variables):
-  - `CLAUDE_SYNC_RELAY_URL`: the relay, e.g. `https://claude-sync-relay.vercel.app`
-  - `CLAUDE_SYNC_GITHUB_CLIENT_ID`: the OAuth app's client ID (public)
+  - `AGENT_SYNC_RELAY_URL`: the relay, e.g. `https://claude-sync-relay.vercel.app`
+  - `AGENT_SYNC_GITHUB_CLIENT_ID`: the OAuth app's client ID (public)
 - No self-hosted runners. The repo is public, so every workflow runs on GitHub-hosted runners.
 
 ## 1. Bump the version in a PR
@@ -77,13 +77,13 @@ To rebuild (a flaky runner, a new secret): rerun the failed jobs, or `gh workflo
 
 ## 3. Check and publish
 
-1. Open the pre-release on GitHub: every asset of the table above, edit the notes. The 2.0.0 notes carry the server line: after `claude-sync-cli update`, run `systemctl --user restart claude-sync`.
+1. Open the pre-release on GitHub: every asset of the table above, edit the notes. The 2.0.0 notes carry the server line: after `agent-sync-cli update`, run `systemctl --user restart agent-sync`.
 2. Try it: the installer on Windows, the `.dmg` on the Mac, the AppImage on Linux. It starts, signs in, syncs. A v1 install updates through the relay only once the release is latest, so try that update last.
 3. Mark it latest (GitHub → Releases → Edit → Set as the latest release and untick pre-release, or `gh release edit v0.2.0 --repo MehdiMamas/agent-sync --prerelease=false --latest`). To stop new updates, untick latest again.
 
-Within 6 hours every running v2 app finds the update from `latest.json`, downloads it in the background, checks the minisign signature and installs it when idle, on **Restart to update** or on Quit. v1 apps and `claude-sync-cli` find it through the relay (`/api/update`, unchanged), and aarch64 Linux gets the CLI archive from the relay.
+Within 6 hours every running v2 app finds the update from `latest.json`, downloads it in the background, checks the minisign signature and installs it when idle, on **Restart to update** or on Quit. v1 apps and `agent-sync-cli` find it through the relay (`/api/update`, unchanged), and aarch64 Linux gets the CLI archive from the relay.
 
-Windows: the installer's uninstall hook (`app/src-tauri/windows/hooks.nsh`) runs `claude-sync.exe remove-jobs` so no task is left under `\claude-sync\`; an update skips it.
+Windows: the installer's uninstall hook (`app/src-tauri/windows/hooks.nsh`) runs `agent-sync.exe remove-jobs` so no task is left under `\agent-sync\`; an update skips it.
 
 The relay answers a platform only when its bundle and `.sig` are both in the release; a platform without them gets `204`. For aarch64 Linux it answers with the CLI archive when that archive and its `.sha256` are there.
 
@@ -104,7 +104,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\release.ps1 -Version
 | `-Version 0.2.0 -Publish` | Build the committed, pushed version and upload the Windows assets to the draft `v0.2.0` (creates it if missing). The tag workflow would replace them with its own build. |
 | `-SkipChecks` | Skip `scripts/check.ps1` (not for a real release). |
 
-Locally the signing key comes from `TAURI_SIGNING_PRIVATE_KEY` (path or contents) or `~/.claude-sync-keys/updater.key` (`$HOME\.claude-sync-keys\updater.key` on Windows), and the build needs `CLAUDE_SYNC_RELAY_URL` and `CLAUDE_SYNC_GITHUB_CLIENT_ID` in the environment. The assets stay in `dist/release/<version>/` (gitignored), printed with their size and SHA-256.
+Locally the signing key comes from `TAURI_SIGNING_PRIVATE_KEY` (path or contents) or `~/.claude-sync-keys/updater.key` (`$HOME\.claude-sync-keys\updater.key` on Windows), and the build needs `AGENT_SYNC_RELAY_URL` and `AGENT_SYNC_GITHUB_CLIENT_ID` in the environment. The assets stay in `dist/release/<version>/` (gitignored), printed with their size and SHA-256.
 
 ## Checking the update path locally
 
@@ -117,3 +117,7 @@ node dev/local.ts ..\dist\release\0.2.0 --current 0.1.0
 ```
 
 It does what the app does (`GET /api/update`, then the download through `/api/download/<id>`) and checks that the signature and the downloaded bytes match the staged files. `relay/test/e2e.test.ts` runs the same path in `pnpm test`.
+
+## Rename bridge (agent-sync-data#2083)
+
+The assets are named `agent-sync-*`. For v2.2.4 installs, whose `update` asks for `claude-sync-cli-<target>.*` and unpacks a member called `claude-sync-cli`, the release workflow also uploads each command-line archive (with its `.sha256` and `.sig`) under the old name, holding the same program under the old member name. Their app updates read `latest.json`, which already points at the new file names. Drop the bridge in the release after next (phase 5 of the issue).

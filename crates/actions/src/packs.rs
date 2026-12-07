@@ -4,9 +4,9 @@
 use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{Event, PackView};
-use claude_sync_engine::traits::{Remote, Store};
-use claude_sync_fs::atomic::sha256_hex;
-use claude_sync_fs::redact::redact;
+use agent_sync_engine::traits::{Remote, Store};
+use agent_sync_fs::atomic::sha256_hex;
+use agent_sync_fs::redact::redact;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::process::Stdio;
@@ -229,7 +229,7 @@ impl Core {
         for (rel, bytes) in &p.files {
             let to = dir.join(rel);
             if std::fs::read(&to).ok().as_deref() != Some(bytes.as_slice()) {
-                claude_sync_fs::atomic::write_atomic(&to, bytes)?;
+                agent_sync_fs::atomic::write_atomic(&to, bytes)?;
             }
         }
         let claude = crate::jobs::find_claude(&self.home.home).ok_or_else(|| {
@@ -371,7 +371,7 @@ impl Core {
     }
 
     fn pack_dir(&self, repo: &str, id: &str) -> std::path::PathBuf {
-        claude_sync_fs::apply::copy_path(&self.home, repo, &format!("packs/{id}"))
+        agent_sync_fs::apply::copy_path(&self.home, repo, &format!("packs/{id}"))
     }
 
     /// The packs skipped as not valid, kept for the group snapshot (`plugin_problems`) and
@@ -430,7 +430,7 @@ impl Core {
             for (rel, bytes) in &p.files {
                 let to = dir.join(rel);
                 if std::fs::read(&to).ok().as_deref() != Some(bytes.as_slice()) {
-                    let _ = claude_sync_fs::atomic::write_atomic(&to, bytes);
+                    let _ = agent_sync_fs::atomic::write_atomic(&to, bytes);
                 }
             }
             index.push(Entry {
@@ -514,11 +514,11 @@ impl Core {
                 .filter(|f| f.is_file())
                 .map(|f| f.to_string_lossy().into_owned())
                 .collect();
-            let f = claude_sync_fs::apply::copy_path(&self.home, &g.repo, "pack-imports");
+            let f = agent_sync_fs::apply::copy_path(&self.home, &g.repo, "pack-imports");
             if lines.is_empty() {
                 let _ = std::fs::remove_file(&f);
             } else {
-                let _ = claude_sync_fs::atomic::write_atomic(&f, lines.join("\n").as_bytes());
+                let _ = agent_sync_fs::atomic::write_atomic(&f, lines.join("\n").as_bytes());
             }
         }
     }
@@ -530,7 +530,7 @@ impl Core {
             return;
         };
         let path = self.home.claude.join("settings.json");
-        let group: serde_json::Value = std::fs::read(claude_sync_fs::apply::copy_path(
+        let group: serde_json::Value = std::fs::read(agent_sync_fs::apply::copy_path(
             &self.home,
             repo,
             "settings.shared.json",
@@ -559,7 +559,7 @@ impl Core {
         }
         if changed {
             let text = serde_json::to_string_pretty(&local).unwrap_or_default() + "\n";
-            let _ = claude_sync_fs::atomic::write_atomic(&path, text.as_bytes());
+            let _ = agent_sync_fs::atomic::write_atomic(&path, text.as_bytes());
         }
     }
 
@@ -587,7 +587,7 @@ impl Core {
             .into_iter()
             .map(|g| (g.repo, g.off))
             .collect();
-        let _ = claude_sync_fs::apply::update_block(&self.home, &order, self.now());
+        let _ = agent_sync_fs::apply::update_block(&self.home, &order, self.now());
         let _ = self.run_pass();
         self.jobs_after_pass();
     }
@@ -696,7 +696,7 @@ fn run_check(dir: &std::path::Path, run: &[String], secs: u32) -> (i32, String) 
         );
         l.chars().take(200).collect::<String>()
     };
-    let mut c = claude_sync_fs::command(&run[0]);
+    let mut c = agent_sync_fs::command(&run[0]);
     c.args(&run[1..])
         .current_dir(dir)
         .stdin(Stdio::null())

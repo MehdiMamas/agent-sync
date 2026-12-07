@@ -10,9 +10,9 @@
 //! v2-Parity rows covered: 24, 25, 29, 39, 43.
 use crate::atomic::{sha256_hex, write_atomic};
 use crate::disk::FsDisk;
-use claude_sync_engine::plan::{FileSet, Plan};
-use claude_sync_engine::traits::{Disk, Head, IoError, Remote};
-use claude_sync_store::{BaseRec, Db};
+use agent_sync_engine::plan::{FileSet, Plan};
+use agent_sync_engine::traits::{Disk, Head, IoError, Remote};
+use agent_sync_store::{BaseRec, Db};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -24,7 +24,7 @@ pub enum Error {
     #[error("{0}")]
     File(#[from] std::io::Error),
     #[error("{0}")]
-    Store(#[from] claude_sync_store::Error),
+    Store(#[from] agent_sync_store::Error),
     /// The test hook stopped the pass here, as a kill would.
     #[error("stopped for the crash test")]
     Crash,

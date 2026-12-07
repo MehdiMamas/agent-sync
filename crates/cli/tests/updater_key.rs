@@ -7,5 +7,5 @@ fn the_updater_key_in_tauri_conf_is_the_v1_key() {
     let conf = include_str!("../../../app/src-tauri/tauri.conf.json");
     let v: serde_json::Value = serde_json::from_str(conf).unwrap();
     assert_eq!(v["plugins"]["updater"]["pubkey"], V1_KEY);
-    assert_eq!(claude_sync_cli::update::updater_pubkey().unwrap(), V1_KEY);
+    assert_eq!(agent_sync_cli::update::updater_pubkey().unwrap(), V1_KEY);
 }

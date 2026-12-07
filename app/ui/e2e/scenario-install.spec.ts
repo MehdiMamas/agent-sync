@@ -38,7 +38,7 @@ test("install edge: a v1 file that cannot be read is named and sign-in goes on",
   await page.goto("/?scenario=install-import-failed");
   await expect(
     page.getByText(
-      "Could not read 1 of 9 old v1 files (jobs.json). It was skipped and kept in ~/.claude-sync/backup/; nothing was deleted.",
+      "Could not read 1 of 9 old v1 files (jobs.json). It was skipped and kept in ~/.agent-sync/app/backup/; nothing was deleted.",
     ),
   ).toBeVisible();
   await page.getByRole("button", { name: "Send feedback with the log" }).click();
@@ -54,7 +54,7 @@ test("install edge: a v1 daemon that did not stop shows how to stop it; Try agai
   await expect(page.getByText("process 4182")).toBeVisible();
   await expect(page.getByText("kill 4182")).toBeVisible();
   await expect(page.getByText("taskkill /PID 4182 /F")).toBeVisible();
-  await expect(page.getByText("systemctl --user restart claude-sync")).toBeVisible();
+  await expect(page.getByText("systemctl --user restart agent-sync")).toBeVisible();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Share your Claude Code setup" })).toBeVisible();
 });

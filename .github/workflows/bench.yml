@@ -83,7 +83,7 @@ jobs:
           pnpm -C app/ui size
 
       - name: Idle GitHub requests are at most 424 an hour
-        run: cargo test -p claude-sync-actions --test actions an_idle_hour_costs_at_most_424_requests -- --nocapture
+        run: cargo test -p agent-sync-actions --test actions an_idle_hour_costs_at_most_424_requests -- --nocapture
 
       # Unsigned, no updater artifacts (they need the signing key); the size is the same.
       - name: Installer is at most 15 MB

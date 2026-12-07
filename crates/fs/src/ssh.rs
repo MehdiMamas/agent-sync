@@ -1,6 +1,6 @@
 //! SSH between the user's own machines (architecture §21, byte formats as in 0.1.x): each
 //! machine publishes `machines/<id>.json`; this pass writes the other machines into the
-//! marked block of `~/.ssh/authorized_keys` (not on Windows), `~/.ssh/claude-sync.conf` and
+//! marked block of `~/.ssh/authorized_keys` (not on Windows), `~/.ssh/agent-sync.conf` and
 //! the `Include` first line of `~/.ssh/config`. A peer's private `lan` address is a fallback
 //! through `nc` when the Tailscale address does not answer. Everything lives under an
 //! injected [`Home`]; the machine itself is asked through [`Probe`].
@@ -15,8 +15,10 @@ pub const BEGIN: &str = "# >>> claude-sync peers >>>";
 pub const END: &str = "# <<< claude-sync peers <<<";
 /// Tailscale's address ranges: a peer key works only from there (and its LAN block).
 pub const FROM: &str = "100.64.0.0/10,fd7a:115c:a1e0::/48";
-pub const CONF: &str = "claude-sync.conf";
-const INCLUDE: &str = "Include claude-sync.conf";
+pub const CONF: &str = "agent-sync.conf";
+const INCLUDE: &str = "Include agent-sync.conf";
+/// v2.2.4 wrote this line; a pass drops it so the file is never included twice.
+const OLD_INCLUDE: &str = "Include claude-sync.conf";
 const STATE_FILE: &str = "ssh-peers.json";
 const KEY: &str = "id_ed25519";
 
@@ -258,14 +260,17 @@ pub fn unclosed_block(existing: &str) -> bool {
     open
 }
 
-/// `~/.ssh/config` with `Include claude-sync.conf` as its first line (once), or without it.
+/// `~/.ssh/config` with `Include agent-sync.conf` as its first line (once), or without it.
 fn with_include(existing: &str, on: bool) -> String {
     let eol = if existing.contains("\r\n") {
         "\r\n"
     } else {
         "\n"
     };
-    let mut lines: Vec<&str> = existing.lines().filter(|l| l.trim() != INCLUDE).collect();
+    let mut lines: Vec<&str> = existing
+        .lines()
+        .filter(|l| l.trim() != INCLUDE && l.trim() != OLD_INCLUDE)
+        .collect();
     if on {
         lines.insert(0, INCLUDE);
     }
@@ -539,7 +544,7 @@ fn host_names(peers: &[(Record, String)], mine: &[String]) -> Vec<String> {
     names
 }
 
-/// Add the other machines to `authorized_keys` (not on Windows) and `claude-sync.conf`, or
+/// Add the other machines to `authorized_keys` (not on Windows) and `agent-sync.conf`, or
 /// remove everything this module wrote when `on` is false.
 pub fn apply(env: &Env, probe: &dyn Probe, on: bool) -> Result<()> {
     let own_id = load_local(env).id;

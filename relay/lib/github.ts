@@ -18,7 +18,7 @@ export interface GitHubRequest {
 export async function github(path: string, opts: GitHubRequest): Promise<Response> {
   const headers: Record<string, string> = {
     accept: opts.accept ?? "application/vnd.github+json",
-    "user-agent": "claude-sync-relay",
+    "user-agent": "agent-sync-relay",
     "x-github-api-version": "2022-11-28",
   };
   if (opts.etag) headers["if-none-match"] = opts.etag;

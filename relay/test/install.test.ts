@@ -16,7 +16,7 @@ const OAUTH = {
   INSTALL_SESSION_SECRET: SECRET,
 };
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
-const REPO = "/repos/MehdiMamas/claude-sync";
+const REPO = "/repos/MehdiMamas/agent-sync";
 
 function get(path: string, cookie?: string): Request {
   return new Request(`https://relay.example.test${path}`, { headers: cookie ? { cookie } : {} });
@@ -109,7 +109,7 @@ describe("/install", () => {
   it("redirects to the Releases page without calling GitHub", async () => {
     const res = await page(get("/install"));
     assert.equal(res.status, 302);
-    assert.equal(res.headers.get("location"), "https://github.com/MehdiMamas/claude-sync/releases");
+    assert.equal(res.headers.get("location"), "https://github.com/MehdiMamas/agent-sync/releases");
     assert.equal(fm.calls.length, 0);
   });
 });

@@ -108,7 +108,7 @@ export async function startStubGitHub(opts: StubOptions): Promise<StubGitHub> {
       if (rel.draft) return send(res, 404, { message: "Not Found" });
       return send(res, 200, {
         tag_name: rel.tag,
-        name: `claude-sync ${rel.tag}`,
+        name: `agent-sync ${rel.tag}`,
         body: rel.body,
         draft: false,
         prerelease: false,

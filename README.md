@@ -25,7 +25,7 @@
   <img src="docs/images/demo.gif" width="620" alt="The Agent Sync window: the list of groups, a group with two CLAUDE.md changes to review, accepting them, then Settings">
 </p>
 
-Agent Sync (formerly claude-sync) is a small desktop app that shares a Claude Code setup with a group of friends. The group shares settings, `CLAUDE.md` instructions, skills, subagents, slash commands, output styles and plugin marketplaces. Everything lives in a private GitHub repo that one member of the group owns.
+Agent Sync (formerly agent-sync) is a small desktop app that shares a Claude Code setup with a group of friends. The group shares settings, `CLAUDE.md` instructions, skills, subagents, slash commands, output styles and plugin marketplaces. Everything lives in a private GitHub repo that one member of the group owns.
 
 The app sits in the tray and starts when you log in. When someone in the group changes a shared file, the change reaches everyone's machines within about a minute. When you edit a shared file yourself, the app asks whether to share the change with the group or keep it on your machine.
 
@@ -55,7 +55,7 @@ It runs on Windows and macOS. Linux (x86_64, `.deb` and `.AppImage`) is in beta:
 - One private GitHub repo holds the group's setup; a change reaches every member's machine within about a minute.
 - You choose what lands on your machine: changes to the shared `CLAUDE.md` wait for your Accept or Decline.
 - Your own `CLAUDE.md` and Claude's memories can follow you between your computers, in a private repo on your account.
-- Runs in the tray, starts at login; a headless `claude-sync-cli` covers servers and WSL.
+- Runs in the tray, starts at login; a headless `agent-sync-cli` covers servers and WSL.
 - Sign-in uses GitHub's device flow; the token stays in the operating system's keychain.
 
 ## How it works
@@ -68,23 +68,23 @@ It runs on Windows and macOS. Linux (x86_64, `.deb` and `.AppImage`) is in beta:
 
 Download the latest version from the [Releases page](https://github.com/MehdiMamas/agent-sync/releases):
 
-- **Windows:** `claude-sync_<version>_windows_x86_64-setup.exe`. The installer is not code-signed, so Windows SmartScreen may say it "protected your PC". Click **More info**, then **Run anyway**.
-- **macOS:** `claude-sync_<version>_darwin_universal.dmg`. The app is not notarized by Apple, so macOS may refuse to open it the first time. Open it from the Applications folder with right-click, **Open**, or allow it in System Settings, Privacy & Security.
+- **Windows:** `agent-sync_<version>_windows_x86_64-setup.exe`. The installer is not code-signed, so Windows SmartScreen may say it "protected your PC". Click **More info**, then **Run anyway**.
+- **macOS:** `agent-sync_<version>_darwin_universal.dmg`. The app is not notarized by Apple, so macOS may refuse to open it the first time. Open it from the Applications folder with right-click, **Open**, or allow it in System Settings, Privacy & Security.
 
 The app updates itself after that.
 
 ### Servers and WSL (no desktop)
 
-The headless `claude-sync-cli` needs no display. Install it with no sudo:
+The headless `agent-sync-cli` needs no display. Install it with no sudo:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/MehdiMamas/agent-sync/main/scripts/install-cli.sh | bash
-claude-sync-cli login            # shows a code to enter at github.com/login/device
-claude-sync-cli join <owner/repo>
-claude-sync-cli service install  # keeps it syncing (systemd user unit, or cron)
+agent-sync-cli login            # shows a code to enter at github.com/login/device
+agent-sync-cli join <owner/repo>
+agent-sync-cli service install  # keeps it syncing (systemd user unit, or cron)
 ```
 
-Before the first join it backs up your `CLAUDE.md` to `~/.claude-sync/backup/` and removes group text you had pasted into it. `claude-sync-cli update` installs newer releases. Run `claude-sync-cli` with no arguments for every command.
+Before the first join it backs up your `CLAUDE.md` to `~/.agent-sync/app/backup/` and removes group text you had pasted into it. `agent-sync-cli update` installs newer releases. Run `agent-sync-cli` with no arguments for every command.
 
 ## Use it
 
@@ -104,13 +104,13 @@ When two of your groups, or a group and your own `CLAUDE.md`, say the same thing
 
 ### Personal memory
 
-What you tell Claude to remember about you is yours, not the group's. Turn on **Settings → Personal memory** and your own `CLAUDE.md` text and Claude's memories (the memory folder of each project) follow you to your other computers. The app keeps them in a private repo on your account, `<your login>/claude-sync-personal`. Your other computers join it automatically when they sign in with the same GitHub account; you can switch that off, choose what syncs, see and remove your devices, or turn it off on one computer. Turning it off leaves your files and the repo as they are. Your edits are saved to the repo at most once an hour (changes from your other computers arrive at every check); **Sync now** and quitting the app save them at once.
+What you tell Claude to remember about you is yours, not the group's. Turn on **Settings → Personal memory** and your own `CLAUDE.md` text and Claude's memories (the memory folder of each project) follow you to your other computers. The app keeps them in a private repo on your account, `<your login>/agent-sync-personal`. Your other computers join it automatically when they sign in with the same GitHub account; you can switch that off, choose what syncs, see and remove your devices, or turn it off on one computer. Turning it off leaves your files and the repo as they are. Your edits are saved to the repo at most once an hour (changes from your other computers arrive at every check); **Sync now** and quitting the app save them at once.
 
-Each person can sign in on as many computers as they like. Before the app changes one of your own files for the first time, it saves a copy in `~/.claude-sync/backups/`. When two people change the same file at once, the group's version wins and your version is saved next to it.
+Each person can sign in on as many computers as they like. Before the app changes one of your own files for the first time, it saves a copy in `~/.agent-sync/app/backups/`. When two people change the same file at once, the group's version wins and your version is saved next to it.
 
 ### Reach your own machines
 
-Turn on SSH between your own computers with `claude-sync-cli ssh enable` (or `claude-sync ssh enable`, the same in the app). Each of your computers then publishes its public key and name through your personal repo, and the others add them: the key goes into a marked block of `~/.ssh/authorized_keys` (only from Tailscale addresses, no agent or X11 forwarding) and the name into `~/.ssh/claude-sync.conf`, which `~/.ssh/config` includes on its first line. After the next sync you can type `ssh mac` or `ssh pc`; change this computer's name with `ssh alias <name>`. It needs Tailscale (or a reachable host name) and the SSH server turned on (macOS: Remote Login). The choice is for all your computers; `ssh disable` removes everything it wrote. Personal memory sync must be on, since the records travel through it. Windows gets the names but its `authorized_keys` is not changed.
+Turn on SSH between your own computers with `agent-sync-cli ssh enable` (or `agent-sync ssh enable`, the same in the app). Each of your computers then publishes its public key and name through your personal repo, and the others add them: the key goes into a marked block of `~/.ssh/authorized_keys` (only from Tailscale addresses, no agent or X11 forwarding) and the name into `~/.ssh/agent-sync.conf`, which `~/.ssh/config` includes on its first line. After the next sync you can type `ssh mac` or `ssh pc`; change this computer's name with `ssh alias <name>`. It needs Tailscale (or a reachable host name) and the SSH server turned on (macOS: Remote Login). The choice is for all your computers; `ssh disable` removes everything it wrote. Personal memory sync must be on, since the records travel through it. Windows gets the names but its `authorized_keys` is not changed.
 
 ## What access it asks for
 
@@ -119,7 +119,7 @@ Sign-in uses GitHub's device flow and asks for two scopes:
 - `repo`: to create the group's private repo on your account, invite members to it, accept invitations, and read and write the shared files. GitHub has no smaller scope that covers private repos.
 - `read:user`: to read your GitHub login.
 
-The app finds group repos by their `claude-sync-group` topic. It does not read or change your other repos.
+The app finds group repos by their `agent-sync-group` topic. It does not read or change your other repos.
 
 ## Only join groups you trust
 
@@ -158,7 +158,7 @@ The layout:
 
 `pnpm -C app/ui dev` serves the window in a browser with a fake backend (`?signedOut`, `?empty` and `?noHistory` show other states).
 
-Sign-in needs a GitHub OAuth app with device flow turned on: set `CLAUDE_SYNC_GITHUB_CLIENT_ID` when you build. Updates and feedback need `CLAUDE_SYNC_RELAY_URL`. A release build (`pnpm -C app tauri build`) signs its update bundles, so it also needs `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+Sign-in needs a GitHub OAuth app with device flow turned on: set `AGENT_SYNC_GITHUB_CLIENT_ID` when you build. Updates and feedback need `AGENT_SYNC_RELAY_URL`. A release build (`pnpm -C app tauri build`) signs its update bundles, so it also needs `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 The design is in [docs/architecture.md](docs/architecture.md) and releases are described in [docs/releasing.md](docs/releasing.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
