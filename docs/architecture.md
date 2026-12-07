@@ -548,7 +548,7 @@ Opt-in and personal: `sshPeers` `{on, ts}` in the choices file (§16), merged by
 - **Lock.** Every sync takes `<state>/sync.lock` (§6). The daemon also holds `<state>/daemon.lock` and writes `daemon.owner` (§26), so a cron check or a second start exits at once.
 - **Token.** `{login, tokens}` in `<state>/token`, mode 0600 (written through a temp file and renamed), the same JSON as v1. A refresh saves the new tokens; an expired refresh token deletes the file. The daemon reloads the file each pass, so a `login` or `logout` in another terminal takes effect without a restart.
 - **Loop.** `daemon` runs the actor (§24) with the same schedule as the app.
-- **Service.** `service install` writes `~/.config/systemd/user/agent-sync.service` (`Restart=on-failure`) when systemd runs, otherwise crontab lines `@reboot` and `*/5 * * * *`. The text is byte-for-byte v1's (`crates/cli/tests/service.rs`).
+- **Service.** `service install` writes `~/.config/systemd/user/agent-sync-daemon.service` (`Restart=on-failure`, first line `# managed by agent-sync`; a unit without that line is never overwritten, disabled or removed. `agent-sync.service` and `agent-sync.timer` belong to the script runner) when systemd runs, otherwise crontab lines `@reboot` and `*/5 * * * *`. The text is v1's plus that first line (`crates/cli/tests/service.rs`).
 - **Adopting an existing setup.** `join` backs up `CLAUDE.md` to `~/.agent-sync/app/backup/<time>/` and strips group text pasted outside the managed block before the first sync delivers it (`crates/cli/src/adopt.rs`).
 - **Install.** `scripts/install-cli.sh` installs the release archive after checking its `.sha256`.
 

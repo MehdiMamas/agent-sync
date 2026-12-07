@@ -6,6 +6,8 @@ use crate::atomic::write_atomic;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// The start-at-login entry (macOS LaunchAgent label, Windows Run value, Linux autostart name).
+pub const LOGIN_ITEM: &str = "agent-sync";
 pub const TASK_FOLDER: &str = "\\agent-sync\\";
 pub const LAUNCHD_PREFIX: &str = "dev.agent-sync.job.";
 pub const SYSTEMD_PREFIX: &str = "agent-sync-job-";

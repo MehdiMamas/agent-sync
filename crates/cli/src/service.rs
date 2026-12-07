@@ -1,13 +1,17 @@
 //! `service install|remove|status`: keep the daemon running without a desktop.
 //!
-//! With systemd running: a user unit `agent-sync.service` (started at boot when lingering
+//! With systemd running: a user unit `agent-sync-daemon.service` (started at boot when lingering
 //! is on, restarted on failure). Without it (WSL without systemd, containers, minimal
 //! hosts): crontab lines, `@reboot` plus a 5-minute check. A second `daemon` exits at once
 //! (it cannot take `daemon.lock`), so the check never starts a duplicate.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const UNIT: &str = "agent-sync.service";
+/// Not `agent-sync.service`: that and `agent-sync.timer` belong to the script runner
+/// (agent-sync-data), which a daemon unit must never overwrite.
+pub const UNIT: &str = "agent-sync-daemon.service";
+/// First line of every unit this program writes; a unit without it is someone else's.
+pub const UNIT_MARK: &str = "# managed by agent-sync";
 /// Ends every crontab line this program owns.
 pub const CRON_MARK: &str = "# agent-sync";
 /// What v2.2.4 installed: still recognised, so `install` replaces it and `remove` removes it.
@@ -50,7 +54,7 @@ fn quote(s: &str) -> String {
 
 pub fn unit_text(exe: &Path) -> String {
     format!(
-        "[Unit]\nDescription=agent-sync background sync\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart={} daemon\nRestart=on-failure\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n",
+        "{UNIT_MARK}\n[Unit]\nDescription=agent-sync background sync\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart={} daemon\nRestart=on-failure\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n",
         quote(&exe.to_string_lossy())
     )
 }
@@ -169,18 +173,23 @@ fn real_state() -> Result<PathBuf, String> {
     Ok(agent_sync_fs::Home::from_env(&h).state)
 }
 
+/// `path` is a unit this program wrote (it carries the mark).
+fn made_by_us(path: &Path) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|t| t.lines().next() == Some(UNIT_MARK))
+}
+
 /// How long a started unit has to show its daemon.
 pub const UP_WAIT: Duration = Duration::from_secs(5);
 
 /// What a `move_unit` that worked did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Moved {
-    /// Written and running under `agent-sync.service`; for a daemon that ran in the old unit
+    /// Written and running under `agent-sync-daemon.service`; for a daemon that ran in the old unit
     /// this means it must end now (the new unit's daemon has the lock).
     Done(String),
 }
 
-/// Put the daemon under `agent-sync.service` and retire a v2.2.4 `claude-sync.service`, in an
+/// Put the daemon under `agent-sync-daemon.service` and retire a v2.2.4 `claude-sync.service`, in an
 /// order that never leaves the machine without a running unit:
 /// 1. write and enable the new unit (a failure removes it again; the old one was not touched);
 /// 2. `inside_old` false: stop the old unit, which frees the lock; `inside_old` true: this process
@@ -200,6 +209,12 @@ pub fn move_unit(
     let have_old = old.exists();
     let path = unit_path(UNIT)?;
     let had_new = path.exists();
+    if had_new && !made_by_us(&path) {
+        return Err(format!(
+            "{} exists and was not made by agent-sync; it is left alone",
+            path.display()
+        ));
+    }
     let sc = |args: &[&str]| run("systemctl", &[&["--user"], args].concat());
     // A unit that was already installed (and maybe enabled) before is left as it was.
     let undo_new = || {
@@ -410,7 +425,7 @@ pub fn install() -> Result<String, String> {
 /// Stop, disable and delete the user unit `name`; `Ok(Some(path))` when there was one.
 fn remove_unit(name: &str) -> Result<Option<PathBuf>, String> {
     let path = unit_path(name)?;
-    if !path.exists() {
+    if !path.exists() || (name == UNIT && !made_by_us(&path)) {
         return Ok(None);
     }
     // Not running or not enabled is fine: we are removing it anyway.
@@ -508,7 +523,7 @@ mod tests {
         assert!(t.contains("ExecStart=\"/home/me/.local/bin/agent-sync-cli\" daemon\n"));
         assert!(t.contains("Restart=on-failure"));
         assert!(t.contains("WantedBy=default.target"));
-        assert!(t.starts_with("[Unit]\n"));
+        assert!(t.starts_with(&format!("{UNIT_MARK}\n[Unit]\n")));
     }
 
     #[test]

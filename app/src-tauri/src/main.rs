@@ -224,7 +224,7 @@ fn migrate_login_item(h: &Handle) {
         b.set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent);
         b.build()
     };
-    let (Ok(old), Ok(new)) = (item("claude-sync"), item("agent-sync")) else {
+    let (Ok(old), Ok(new)) = (item("claude-sync"), item(agent_sync_fs::tasks::LOGIN_ITEM)) else {
         return;
     };
     let had_old = old.is_enabled().unwrap_or(false);

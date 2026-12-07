@@ -1,4 +1,5 @@
-//! The service text is v1's, byte for byte (fixtures written from the v1 source).
+//! The service text is v1's, byte for byte (fixtures written from the v1 source), except the
+//! first line of the unit, which marks it as ours.
 use agent_sync_cli::service::{cron_lines, merge_cron, strip_cron, unit_text};
 use std::path::Path;
 

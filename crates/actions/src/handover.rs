@@ -79,10 +79,24 @@ pub trait Procs: Send + Sync {
     fn list(&self) -> Vec<Proc>;
     /// SIGTERM on Unix, `TerminateProcess` on Windows.
     fn terminate(&self, pid: u32) -> bool;
-    /// A systemd user unit `agent-sync.service` is installed.
+    /// The daemon's systemd user unit is installed (`agent-sync-daemon.service`, or the
+    /// `claude-sync.service` of v2.2.4 and older). Never `agent-sync.service`: that name is the
+    /// script runner's.
     fn unit_installed(&self) -> bool;
-    /// `systemctl --user restart agent-sync`.
+    /// `systemctl --user restart <that unit>`.
     fn restart_unit(&self) -> bool;
+}
+
+/// The daemon's unit file that exists, if any.
+fn installed_unit() -> Option<&'static str> {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|h| h.join(".config")))?
+        .join("systemd/user");
+    ["agent-sync-daemon.service", "claude-sync.service"]
+        .into_iter()
+        .find(|u| dir.join(u).is_file())
 }
 
 /// The real thing.
@@ -137,16 +151,15 @@ impl Procs for SystemProcs {
     }
 
     fn unit_installed(&self) -> bool {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::home_dir().map(|h| h.join(".config")))
-            .is_some_and(|b| b.join("systemd/user/agent-sync.service").is_file())
+        installed_unit().is_some()
     }
 
     fn restart_unit(&self) -> bool {
+        let Some(unit) = installed_unit() else {
+            return false;
+        };
         agent_sync_fs::command("systemctl")
-            .args(["--user", "restart", "agent-sync"])
+            .args(["--user", "restart", unit])
             .status()
             .is_ok_and(|s| s.success())
     }
@@ -194,7 +207,8 @@ fn is_v1_daemon(p: &Proc) -> bool {
     {
         name = n.to_string();
     }
-    name == "agent-sync-cli" && p.cmd[1..].iter().any(|a| a == "daemon")
+    (name == "agent-sync-cli" || name == "claude-sync-cli")
+        && p.cmd[1..].iter().any(|a| a == "daemon")
 }
 
 fn lock_free(state: &Path) -> bool {

@@ -1,3 +1,4 @@
+# managed by agent-sync
 [Unit]
 Description=agent-sync background sync
 After=network-online.target

@@ -50,7 +50,7 @@ fn fake() -> Fake {
         tab: p.join("tab"),
         writes: p.join("writes"),
         old: cfg.join("systemd/user/claude-sync.service"),
-        new: cfg.join("systemd/user/agent-sync.service"),
+        new: cfg.join("systemd/user/agent-sync-daemon.service"),
         _d: d,
     };
     // `fail` holds "<verb> <unit>" of the one call that exits 1
@@ -58,7 +58,7 @@ fn fake() -> Fake {
         &bin,
         "systemctl",
         &format!(
-            "echo \"$@\" >> {}\n[ \"$(cat {} 2>/dev/null)\" = \"$2 $3\" ] && exit 1\n[ \"$2 $3\" = \"start agent-sync.service\" ] && [ -e {} ] && cp {} {}/daemon.owner\nexit 0",
+            "echo \"$@\" >> {}\n[ \"$(cat {} 2>/dev/null)\" = \"$2 $3\" ] && exit 1\n[ \"$2 $3\" = \"start agent-sync-daemon.service\" ] && [ -e {} ] && cp {} {}/daemon.owner\nexit 0",
             f.log.display(),
             f.fail.display(),
             f.owner_src.display(),
@@ -105,8 +105,8 @@ fn the_unit_and_cron_move_without_ever_leaving_the_machine_with_no_unit() {
     let (handed, lines) = migrate_at_start(true, true, Path::new(EXE), &f.state, WAIT);
     let l = log(&f);
     assert!(handed, "{lines:?} {l:?}");
-    assert!(at(&l, "enable agent-sync.service") < at(&l, "start agent-sync.service"));
-    assert!(at(&l, "start agent-sync.service") < at(&l, "disable claude-sync.service"));
+    assert!(at(&l, "enable agent-sync-daemon.service") < at(&l, "start agent-sync-daemon.service"));
+    assert!(at(&l, "start agent-sync-daemon.service") < at(&l, "disable claude-sync.service"));
     assert!(
         !l.iter()
             .any(|x| x.starts_with("stop") || x.contains("--now")),
@@ -115,7 +115,10 @@ fn the_unit_and_cron_move_without_ever_leaving_the_machine_with_no_unit() {
     assert!(!f.old.exists() && f.new.exists());
 
     // the start fails: the old unit is untouched, the new one is gone again, the daemon goes on
-    for verb in ["start agent-sync.service", "enable agent-sync.service"] {
+    for verb in [
+        "start agent-sync-daemon.service",
+        "enable agent-sync-daemon.service",
+    ] {
         let f = fake();
         std::fs::write(&f.fail, verb).unwrap();
         let (handed, lines) = migrate_at_start(true, true, Path::new(EXE), &f.state, WAIT);
@@ -131,7 +134,7 @@ fn the_unit_and_cron_move_without_ever_leaving_the_machine_with_no_unit() {
         );
         if verb.starts_with("start") {
             assert!(
-                l.contains(&"disable agent-sync.service".to_string()),
+                l.contains(&"disable agent-sync-daemon.service".to_string()),
                 "{l:?}"
             );
         } else {
@@ -148,10 +151,10 @@ fn the_unit_and_cron_move_without_ever_leaving_the_machine_with_no_unit() {
     // `service install` from a terminal, the new unit will not start: the old one is stopped to
     // free the lock, then started again, and its file stays
     let f = fake();
-    std::fs::write(&f.fail, "start agent-sync.service").unwrap();
+    std::fs::write(&f.fail, "start agent-sync-daemon.service").unwrap();
     assert!(move_unit(Path::new(EXE), false, &f.state, WAIT).is_err());
     let l = log(&f);
-    assert!(at(&l, "stop claude-sync.service") < at(&l, "start agent-sync.service"));
+    assert!(at(&l, "stop claude-sync.service") < at(&l, "start agent-sync-daemon.service"));
     assert_eq!(l.last().unwrap(), "start claude-sync.service");
     assert!(f.old.exists() && !f.new.exists());
 
@@ -171,7 +174,10 @@ fn the_unit_and_cron_move_without_ever_leaving_the_machine_with_no_unit() {
             !l.iter().any(|x| x == "disable claude-sync.service"),
             "{l:?}"
         );
-        assert!(l.contains(&"stop agent-sync.service".to_string()), "{l:?}");
+        assert!(
+            l.contains(&"stop agent-sync-daemon.service".to_string()),
+            "{l:?}"
+        );
         assert_eq!(
             l.last().unwrap() == "start claude-sync.service",
             !inside,
@@ -184,16 +190,62 @@ fn the_unit_and_cron_move_without_ever_leaving_the_machine_with_no_unit() {
     std::fs::write(&f.fail, "stop claude-sync.service").unwrap();
     assert!(move_unit(Path::new(EXE), false, &f.state, WAIT).is_err());
     let l = log(&f);
-    assert!(!l.iter().any(|x| x == "start agent-sync.service"), "{l:?}");
+    assert!(
+        !l.iter().any(|x| x == "start agent-sync-daemon.service"),
+        "{l:?}"
+    );
     assert!(f.old.exists() && !f.new.exists());
 
-    // an agent-sync.service that was installed before is not disabled by a failed move
+    // an agent-sync-daemon.service that was installed before is not disabled by a failed move
     let f = fake();
-    std::fs::write(&f.new, "mine").unwrap();
-    std::fs::write(&f.fail, "start agent-sync.service").unwrap();
+    std::fs::write(
+        &f.new,
+        format!("{}\nmine", agent_sync_cli::service::UNIT_MARK),
+    )
+    .unwrap();
+    std::fs::write(&f.fail, "start agent-sync-daemon.service").unwrap();
     assert!(move_unit(Path::new(EXE), false, &f.state, WAIT).is_err());
     assert!(f.new.exists());
-    assert!(!log(&f).iter().any(|x| x == "disable agent-sync.service"));
+    assert!(!log(&f)
+        .iter()
+        .any(|x| x == "disable agent-sync-daemon.service"));
+
+    // The script runner's own `agent-sync.service` (oneshot) and `agent-sync.timer` sit beside:
+    // the daemon unit gets its own name and both files stay byte-identical and untouched.
+    let f = fake();
+    let dir = f.old.parent().unwrap().to_path_buf();
+    let (rs, rt) = (dir.join("agent-sync.service"), dir.join("agent-sync.timer"));
+    std::fs::write(&rs, "[Service]\nType=oneshot\nExecStart=/bin/bash run.sh\n").unwrap();
+    std::fs::write(&rt, "[Timer]\nOnBootSec=1min\n").unwrap();
+    let (before_s, before_t) = (std::fs::read(&rs).unwrap(), std::fs::read(&rt).unwrap());
+    let (handed, _) = migrate_at_start(true, true, Path::new(EXE), &f.state, WAIT);
+    let l = log(&f);
+    assert!(handed && f.new.exists() && !f.old.exists(), "{l:?}");
+    assert_eq!(std::fs::read(&rs).unwrap(), before_s);
+    assert_eq!(std::fs::read(&rt).unwrap(), before_t);
+    assert!(
+        !l.iter()
+            .any(|x| x.contains("agent-sync.service") || x.contains("agent-sync.timer")),
+        "the runner's units were named in {l:?}"
+    );
+    assert!(
+        l.contains(&"start agent-sync-daemon.service".to_string()),
+        "{l:?}"
+    );
+
+    // a file at the daemon unit's own path that agent-sync did not write is refused and kept
+    let f = fake();
+    std::fs::write(&f.new, "[Service]\nType=oneshot\n").unwrap();
+    let (handed, lines) = migrate_at_start(true, true, Path::new(EXE), &f.state, WAIT);
+    assert!(
+        !handed && lines.iter().any(|x| x.starts_with("warning:")),
+        "{lines:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&f.new).unwrap(),
+        "[Service]\nType=oneshot\n"
+    );
+    assert!(f.old.exists() && log(&f).is_empty());
 
     // cron: old lines replaced, others kept, a second run writes nothing
     let f = fake();
