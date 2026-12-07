@@ -217,13 +217,22 @@ pub(crate) fn execute(ctx: &Ctx, cmd: Cmd) -> Res {
             // Real runs only (tests pass a home): never touch the user's systemd from a test.
             if ctx.home.is_none() {
                 if let Ok(exe) = std::env::current_exe() {
+                    let state = std::env::home_dir()
+                        .map(|h| agent_sync_fs::Home::from_env(&h).state)
+                        .unwrap_or_default();
                     let (handed, lines) = service::migrate_at_start(
                         service::systemd_running(),
                         service::inside_old_unit(),
                         &exe,
+                        &state,
+                        service::UP_WAIT,
                     );
                     for l in &lines {
-                        tracing::warn!("{l}");
+                        if l.starts_with("warning:") {
+                            tracing::warn!("{l}");
+                        } else {
+                            tracing::info!("{l}");
+                        }
                     }
                     if handed {
                         return Ok(Out::done(lines.join("\n")));

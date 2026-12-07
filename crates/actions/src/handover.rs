@@ -31,6 +31,16 @@ fn start_time(pid: u32) -> Option<u64> {
     sys.process(pid).map(|p| p.start_time())
 }
 
+/// The owner record `pid` would write (its start time as the OS reports it now).
+pub fn owner_of(pid: u32, version: &str) -> Owner {
+    Owner {
+        pid,
+        started: start_time(pid).unwrap_or_default(),
+        version: version.into(),
+        exe: String::new(),
+    }
+}
+
 /// The owner record of this process.
 pub fn own_owner(version: &str) -> Owner {
     let pid = std::process::id();

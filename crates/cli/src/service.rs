@@ -5,6 +5,7 @@
 //! hosts): crontab lines, `@reboot` plus a 5-minute check. A second `daemon` exits at once
 //! (it cannot take `daemon.lock`), so the check never starts a duplicate.
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const UNIT: &str = "agent-sync.service";
 /// Ends every crontab line this program owns.
@@ -148,6 +149,29 @@ fn stable_exe(exe: &Path) -> PathBuf {
     }
 }
 
+/// `daemon.owner` in `state` names a live process that is not this one, within `wait`.
+fn new_daemon_up(state: &Path, wait: Duration) -> bool {
+    let end = std::time::Instant::now() + wait;
+    loop {
+        if crate::daemon::live_owner(state).is_some_and(|o| o.pid != std::process::id()) {
+            return true;
+        }
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// The folder the new daemon keeps its `daemon.owner` in.
+fn real_state() -> Result<PathBuf, String> {
+    let h = std::env::home_dir().ok_or("cannot find the home directory")?;
+    Ok(agent_sync_fs::Home::from_env(&h).state)
+}
+
+/// How long a started unit has to show its daemon.
+pub const UP_WAIT: Duration = Duration::from_secs(5);
+
 /// What a `move_unit` that worked did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Moved {
@@ -165,19 +189,32 @@ pub enum Moved {
 ///    unit, start the old one again if it was stopped);
 /// 4. only now disable (not stop) the old unit and delete its file; failures here are only
 ///    warnings, the next start finishes the job.
-pub fn move_unit(exe: &Path, inside_old: bool) -> Result<Moved, String> {
+pub fn move_unit(
+    exe: &Path,
+    inside_old: bool,
+    state: &Path,
+    wait: Duration,
+) -> Result<Moved, String> {
     let exe = stable_exe(exe);
     let old = unit_path(OLD_UNIT)?;
     let have_old = old.exists();
     let path = unit_path(UNIT)?;
     let had_new = path.exists();
     let sc = |args: &[&str]| run("systemctl", &[&["--user"], args].concat());
+    // A unit that was already installed (and maybe enabled) before is left as it was.
     let undo_new = || {
-        let _ = sc(&["disable", UNIT]);
         if !had_new {
+            let _ = sc(&["stop", UNIT]);
+            let _ = sc(&["disable", UNIT]);
             let _ = std::fs::remove_file(&path);
+            let _ = sc(&["daemon-reload"]);
         }
-        let _ = sc(&["daemon-reload"]);
+    };
+    let back_to_old = |stopped: bool| {
+        undo_new();
+        if stopped {
+            let _ = sc(&["start", OLD_UNIT]);
+        }
     };
     std::fs::create_dir_all(path.parent().ok_or("bad unit path")?)
         .and_then(|_| std::fs::write(&path, unit_text(&exe)))
@@ -192,14 +229,23 @@ pub fn move_unit(exe: &Path, inside_old: bool) -> Result<Moved, String> {
     }
     let stopped = have_old && !inside_old;
     if stopped {
-        let _ = sc(&["stop", OLD_UNIT]);
-    }
-    if let Err(e) = sc(&["start", UNIT]) {
-        undo_new();
-        if stopped {
-            let _ = sc(&["start", OLD_UNIT]);
+        if let Err(e) = sc(&["stop", OLD_UNIT]) {
+            back_to_old(true);
+            return Err(e);
         }
+    }
+    // `start` returns at fork (Type=simple): the daemon is up only when its owner file names a
+    // live process other than this one.
+    if let Err(e) = sc(&["start", UNIT]) {
+        back_to_old(stopped);
         return Err(e);
+    }
+    if !new_daemon_up(state, wait) {
+        back_to_old(stopped);
+        return Err(format!(
+            "{UNIT} started but no daemon took over within {} s; {OLD_UNIT} is kept",
+            wait.as_secs()
+        ));
     }
     let mut msg = format!("Installed {} and started it.", path.display());
     if have_old {
@@ -226,14 +272,20 @@ pub fn move_unit(exe: &Path, inside_old: bool) -> Result<Moved, String> {
 /// the daemon, so this process must end. A daemon started by hand, or already under the new
 /// unit, touches no unit. The crontab lines are rewritten whatever started it. Never an error:
 /// a failure is a `warning:` line, the daemon goes on as it is and the next start tries again.
-pub fn migrate_at_start(systemd: bool, inside_old: bool, exe: &Path) -> (bool, Vec<String>) {
+pub fn migrate_at_start(
+    systemd: bool,
+    inside_old: bool,
+    exe: &Path,
+    state: &Path,
+    wait: Duration,
+) -> (bool, Vec<String>) {
     let mut lines = Vec::new();
     let mut handed = false;
     if cfg!(not(unix)) {
         return (false, lines);
     }
     if systemd && inside_old && unit_path(OLD_UNIT).is_ok_and(|p| p.exists()) {
-        match move_unit(exe, true) {
+        match move_unit(exe, true, state, wait) {
             Ok(_) => {
                 handed = true;
                 lines.push(format!(
@@ -336,7 +388,7 @@ pub fn install() -> Result<String, String> {
     }
     let exe = exe()?;
     match detect() {
-        Mode::Systemd => move_unit(&exe, false).map(|Moved::Done(m)| m),
+        Mode::Systemd => move_unit(&exe, false, &real_state()?, UP_WAIT).map(|Moved::Done(m)| m),
         Mode::Cron => {
             crontab_write(&merge_cron(&crontab_read()?, &exe))?;
             // Cron starts it within 5 minutes; start it now too.
