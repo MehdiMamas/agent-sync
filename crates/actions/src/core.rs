@@ -69,6 +69,7 @@ pub struct Core {
     pub(crate) expired: Option<String>,
     /// When `gh` was last asked, and whether the sign-in notice was already raised.
     pub(crate) last_gh: i64,
+    pub(crate) gh_misses: u32,
     pub(crate) signin_noted: bool,
     pub(crate) schedule: Schedule,
     pub(crate) invitations: Vec<InvitationView>,
@@ -256,6 +257,7 @@ impl Core {
             tx: None,
             expired: None,
             last_gh: 0,
+            gh_misses: 0,
             signin_noted: false,
             schedule: Schedule::default(),
             invitations: vec![],

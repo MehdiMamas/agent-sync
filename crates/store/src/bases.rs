@@ -138,7 +138,7 @@ impl Db {
     /// Only these kinds raise a toast or a banner: the person has to do something (sign in, resolve
     /// a conflict, answer a question: share an edit, review lines, personal memory's offer or
     /// problem; `test` is the button that checks toasts work). Every other kind is stored already read and stays in the activity list.
-    /// The one-off migration in `lib.rs` lists the same kinds.
+    /// The upgrade migration in `lib.rs` is built from this list.
     pub const ACTIONABLE: &'static [&'static str] = &[
         "signin",
         "conflict",
@@ -146,6 +146,10 @@ impl Db {
         "review",
         "personal",
         "test",
+        "group-error",
+        "feedback-error",
+        "job-error",
+        "settings-error",
     ];
 
     pub fn add_notification(

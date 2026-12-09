@@ -72,10 +72,10 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL);
 ALTER TABLE base_files ADD COLUMN bytes BLOB;
 CREATE TABLE personal_base_files (path TEXT PRIMARY KEY, bytes BLOB NOT NULL);
 ",
-    // quiet notices: old informational ones no longer show a banner (keep in step with ACTIONABLE)
+    // quiet notices: old informational ones no longer show a banner
     "
 UPDATE notifications SET read = 1
-  WHERE kind NOT IN ('signin', 'conflict', 'local-edit', 'review', 'personal', 'test');
+  WHERE kind NOT IN ({ACTIONABLE});
 ",
 ];
 
@@ -196,7 +196,11 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     }
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(have as usize) {
         let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
+        let list = Db::ACTIONABLE
+            .iter()
+            .map(|k| format!("'{k}'"))
+            .collect::<Vec<_>>();
+        tx.execute_batch(&sql.replace("{ACTIONABLE}", &list.join(", ")))?;
         tx.pragma_update(None, "user_version", i as u32 + 1)?;
         tx.commit()?;
     }

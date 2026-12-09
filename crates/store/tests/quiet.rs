@@ -45,3 +45,15 @@ fn the_upgrade_marks_old_informational_notices_read() {
         Db::ACTIONABLE.len()
     );
 }
+
+#[test]
+fn failures_stay_actionable_even_when_their_info_twin_is_quiet() {
+    for k in [
+        "group-error",
+        "feedback-error",
+        "job-error",
+        "settings-error",
+    ] {
+        assert!(Db::ACTIONABLE.contains(&k), "{k}");
+    }
+}

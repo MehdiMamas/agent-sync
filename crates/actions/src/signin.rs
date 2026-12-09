@@ -97,7 +97,7 @@ impl Core {
                 self.login = Some(user.login.clone());
                 self.app_mode = t.refresh_token.is_some();
                 self.expired = None;
-                self.set_signed_out_by_user(false);
+                self.set_last_login(&user.login);
                 self.signin = SignInState::SignedOut;
                 self.schedule.invites_now();
                 Ok(Event::SignedIn { login: user.login })
@@ -136,8 +136,8 @@ impl Core {
     pub(crate) fn sign_out(&mut self) -> Result<Event> {
         self.client.sign_out();
         secrets::delete(&self.env.secrets)?;
-        // on purpose: `self_heal` must not bring the `gh` sign-in back
-        self.set_signed_out_by_user(true);
+        // on purpose: with no last login `self_heal` never brings the `gh` sign-in back
+        self.set_last_login("");
         self.login = None;
         self.expired = None;
         self.app_mode = false;
@@ -160,6 +160,7 @@ impl Core {
         }
         self.app_mode = t.refresh_token.is_some();
         self.client.set_tokens(t);
+        self.set_last_login(&login);
         self.login = Some(login);
     }
 
@@ -186,9 +187,11 @@ impl Core {
         let Ok(user) = claude_sync_github::with_caller("signin", || probe.user()) else {
             return false;
         };
+        // an expiry or a lost keychain: only the account that was signed in
         if self
             .login
-            .as_deref()
+            .clone()
+            .or_else(|| self.last_login())
             .is_some_and(|l| !l.eq_ignore_ascii_case(&user.login))
         {
             return false;
@@ -198,42 +201,48 @@ impl Core {
             return false;
         }
         self.client.set_tokens(t);
+        self.set_last_login(&user.login);
         self.login = Some(user.login);
         self.app_mode = false;
         self.expired = None;
         true
     }
 
-    fn set_signed_out_by_user(&self, on: bool) {
-        let _ = Store::write(&self.db, SIGNED_OUT, if on { b"1" } else { b"0" });
+    /// The account last signed in (empty after an on-purpose sign-out). Only a session this
+    /// version saw sets it, so a fresh or older install never auto-signs-in from `gh`.
+    fn set_last_login(&self, login: &str) {
+        let _ = Store::write(&self.db, LAST_LOGIN, login.as_bytes());
     }
 
-    fn signed_out_by_user(&self) -> bool {
-        matches!(Store::read(&self.db, SIGNED_OUT), Ok(Some(v)) if v == b"1")
+    fn last_login(&self) -> Option<String> {
+        let b = Store::read(&self.db, LAST_LOGIN).ok()??;
+        Some(String::from_utf8_lossy(&b).into_owned()).filter(|l| !l.is_empty())
     }
 
-    /// Signed out, or refused, and not on purpose: take the `gh` sign-in, at most once a minute.
-    /// Silent when it works (the token is never logged).
+    /// Signed out or refused with a known last account: take the `gh` sign-in if it is that
+    /// account. Backs off 1 min, 5 min, then 30 min after each miss. Silent when it works (the
+    /// token is never logged).
     pub(crate) fn self_heal(&mut self) {
         let Some(gh) = self.env.gh.clone() else {
             return;
         };
         let now = self.now();
-        if !self.needs_sign_in() || self.signed_out_by_user() || now - self.last_gh < 60 {
+        let wait = [60, 300, 1800][self.gh_misses.saturating_sub(1).min(2) as usize];
+        if !self.needs_sign_in() || self.last_login().is_none() || now - self.last_gh < wait {
             return;
         }
         self.last_gh = now;
-        if let Some(t) = gh() {
-            self.recover_sign_in(&t);
+        if gh().is_some_and(|t| self.recover_sign_in(&t)) {
+            self.gh_misses = 0;
+        } else {
+            self.gh_misses += 1;
         }
     }
 
-    /// A 401 anywhere, or a sign-in lost while groups remain (not signed out on purpose), stops
+    /// A 401 anywhere, or a sign-in lost (a last account is known, no sign-out on purpose), stops
     /// the loop with one notice (Parity 3).
     pub(crate) fn note_expired(&mut self) {
-        let lost = self.login.is_none()
-            && !self.signed_out_by_user()
-            && !self.db.groups().unwrap_or_default().is_empty();
+        let lost = self.login.is_none() && self.last_login().is_some();
         if self.client.is_expired() && self.expired.is_none() {
             self.expired = Some(self.login.clone().unwrap_or_default());
         } else if !lost {
@@ -254,4 +263,4 @@ impl Core {
     }
 }
 
-const SIGNED_OUT: &str = "signed-out-by-user";
+const LAST_LOGIN: &str = "last-login";
