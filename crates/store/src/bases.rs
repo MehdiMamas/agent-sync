@@ -135,6 +135,25 @@ impl Db {
         Ok(tx.commit()?)
     }
 
+    /// Only these kinds raise a toast or a banner: the person has to do something (sign in, resolve
+    /// a conflict, answer a question: share an edit, review lines, personal memory's offer or
+    /// problem; `test` is the button that checks toasts work). Every other kind is stored already read and stays in the activity list.
+    /// The upgrade migration in `lib.rs` is built from this list.
+    pub const ACTIONABLE: &'static [&'static str] = &[
+        "signin",
+        "conflict",
+        "local-edit",
+        "review",
+        "personal",
+        "test",
+        "group-error",
+        "feedback-error",
+        "job-error",
+        "settings-error",
+        "secret",
+        "claude-md",
+    ];
+
     pub fn add_notification(
         &self,
         kind: &str,
@@ -143,8 +162,8 @@ impl Db {
         now: i64,
     ) -> Result<()> {
         self.lock().execute(
-            "INSERT INTO notifications (kind, text, time, repo) VALUES (?1, ?2, ?3, ?4)",
-            params![kind, text, now, repo],
+            "INSERT INTO notifications (kind, text, time, repo, read) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![kind, text, now, repo, !Self::ACTIONABLE.contains(&kind)],
         )?;
         Ok(())
     }

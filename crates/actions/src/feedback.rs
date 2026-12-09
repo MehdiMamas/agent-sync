@@ -146,7 +146,7 @@ impl Core {
                 Sent::Refused(e) => {
                     self.db.drop_feedback(id)?;
                     let t = format!("\"{title}\" was not filed: {e}");
-                    self.db.add_notification("feedback", &t, None, now)?;
+                    self.db.add_notification("feedback-error", &t, None, now)?;
                 }
             }
         }

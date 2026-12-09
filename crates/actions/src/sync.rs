@@ -193,7 +193,7 @@ impl Core {
         for repo in lost {
             if self.leave(&repo).is_ok() {
                 let _ = self.db.add_notification(
-                    "group",
+                    "group-error",
                     &msg::access_gone(&repo),
                     Some(&repo),
                     self.now(),

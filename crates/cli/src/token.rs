@@ -93,11 +93,30 @@ pub fn dev_sign_in(core: &mut Core, token: Option<String>) -> bool {
 /// `gh auth token` (argument list, no shell, no console window): the token of the `gh`
 /// sign-in, or `None` when gh is missing or signed out. As v1.
 pub fn gh_token() -> Option<String> {
+    use std::io::Read;
     let mut cmd = claude_sync_fs::command("gh");
-    cmd.args(["auth", "token"]);
-    let out = cmd.output().ok()?;
-    let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !t.is_empty()).then_some(t)
+    cmd.args(["auth", "token"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    // the app calls this while it holds the engine: a stuck `gh` is killed after 10 s
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        match child.try_wait().ok()? {
+            Some(s) => break s,
+            None if std::time::Instant::now() >= end => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    };
+    let mut t = String::new();
+    child.stdout.take()?.read_to_string(&mut t).ok()?;
+    let t = t.trim().to_string();
+    (status.success() && !t.is_empty()).then_some(t)
 }
 
 /// A sign-in GitHub refused (never: no sign-in at all): take the `gh` sign-in if GitHub accepts it.

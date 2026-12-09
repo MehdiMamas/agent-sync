@@ -108,6 +108,7 @@ pub(crate) fn env_in_dev(ctx: &Ctx, dev: bool) -> Result<Env, Fail> {
         },
         // dev-home.sh sets it: a test home never joins the person's real personal repo
         no_auto_personal: std::env::var_os("CLAUDE_SYNC_NO_AUTO_PERSONAL").is_some(),
+        gh: None,
     })
 }
 
