@@ -63,7 +63,9 @@ impl Cli {
         c.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::piped())
+            // `owner/repo` sources otherwise try SSH first and fail for anyone without a GitHub SSH key.
+            .env("CLAUDE_CODE_PLUGIN_PREFER_HTTPS", "1");
         if let Some(d) = &self.config_dir {
             c.env("CLAUDE_CONFIG_DIR", d);
         }
