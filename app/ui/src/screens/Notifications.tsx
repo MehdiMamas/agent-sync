@@ -9,6 +9,12 @@ const titles: Record<string, string> = {
   update: "Update ready",
   feedback: "Feedback",
   job: "Job",
+  "group-error": "Group access lost",
+  "feedback-error": "Feedback not filed",
+  "job-error": "Jobs problem",
+  "settings-error": "Settings problem",
+  secret: "File not shared",
+  "claude-md": "CLAUDE.md not updated",
   personal: "Personal memory",
   rename: "Group renamed",
   signin: "Sign-in",
@@ -21,7 +27,8 @@ const target = (n: NotificationView): [string, string] | null => {
   if (n.kind === "invitation") return ["Open", "#/groups/join"];
   if (n.kind === "update") return ["Open", "#/settings/updates"];
   if (n.kind === "personal") return ["Open", "#/settings/personal"];
-  if (n.kind === "job" && n.repo) return ["Open", `#/group/${n.repo}/jobs`];
+  if ((n.kind === "job" || n.kind === "job-error") && n.repo)
+    return ["Open", `#/group/${n.repo}/jobs`];
   if (n.kind === "rename" && n.repo) return ["Open", `#/group/${n.repo}`];
   return null;
 };

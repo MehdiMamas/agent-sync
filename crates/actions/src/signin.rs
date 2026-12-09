@@ -98,6 +98,7 @@ impl Core {
                 self.app_mode = t.refresh_token.is_some();
                 self.expired = None;
                 self.set_last_login(&user.login);
+                self.reset_gh_backoff();
                 self.signin = SignInState::SignedOut;
                 self.schedule.invites_now();
                 Ok(Event::SignedIn { login: user.login })
@@ -138,6 +139,7 @@ impl Core {
         secrets::delete(&self.env.secrets)?;
         // on purpose: with no last login `self_heal` never brings the `gh` sign-in back
         self.set_last_login("");
+        self.reset_gh_backoff();
         self.login = None;
         self.expired = None;
         self.app_mode = false;
@@ -212,6 +214,11 @@ impl Core {
     /// version saw sets it, so a fresh or older install never auto-signs-in from `gh`.
     fn set_last_login(&self, login: &str) {
         let _ = Store::write(&self.db, LAST_LOGIN, login.as_bytes());
+    }
+
+    fn reset_gh_backoff(&mut self) {
+        self.gh_misses = 0;
+        self.last_gh = 0;
     }
 
     fn last_login(&self) -> Option<String> {

@@ -716,6 +716,73 @@ async fn a_lost_sign_in_that_gh_cannot_fix_raises_one_notice_and_backs_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_sign_in_clears_the_gh_backoff_of_an_old_outage() {
+    let t = T::new().await;
+    t.mock("POST", "/login/device/code", 200, json!({"device_code": "d", "user_code": "WXYZ", "verification_uri": "u", "expires_in": 900, "interval": 1})).await;
+    t.mock(
+        "POST",
+        "/login/oauth/access_token",
+        200,
+        json!({"access_token": "tok", "token_type": "bearer"}),
+    )
+    .await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    seed(&t, Some("ann"), false);
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let a = asked.clone();
+    let mut env = t.env("cid");
+    env.gh = Some(Arc::new(move || {
+        // gh is down for the first three asks
+        (a.fetch_add(1, Ordering::SeqCst) >= 3).then(|| "ghtok".to_string())
+    }));
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    settle().await;
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    for secs in [61, 301] {
+        t.clock.fetch_add(secs, Ordering::SeqCst);
+        settle().await;
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 3); // three misses: now a 30 min wait
+    h.send(Command::SignInStart { app: false }).await.unwrap();
+    for _ in 0..60 {
+        if h.snapshot().login.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(h.snapshot().login.is_some());
+    // GitHub refuses the token 28 min later: gh is asked now, not after the old 30 min wait
+    t.server.reset().await;
+    t.mock(
+        "GET",
+        "/user/repository_invitations",
+        401,
+        json!({"message": "Bad credentials"}),
+    )
+    .await;
+    for (tok, code) in [("tok", 401), ("ghtok", 200)] {
+        Mock::given(method("GET"))
+            .and(path("/user"))
+            .and(wiremock::matchers::header(
+                "authorization",
+                format!("Bearer {tok}").as_str(),
+            ))
+            .respond_with(
+                ResponseTemplate::new(code).set_body_json(json!({"login": "ann", "id": 1})),
+            )
+            .mount(&t.server)
+            .await;
+    }
+    t.clock.fetch_add(1700, Ordering::SeqCst);
+    h.send(Command::WindowOpened).await.unwrap();
+    settle().await;
+    assert_eq!(asked.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn accepting_an_invitation_joins_the_group() {
     let t = T::new().await;
     let h = t.signed_in().await;

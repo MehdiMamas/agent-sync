@@ -150,6 +150,8 @@ impl Db {
         "feedback-error",
         "job-error",
         "settings-error",
+        "secret",
+        "claude-md",
     ];
 
     pub fn add_notification(
