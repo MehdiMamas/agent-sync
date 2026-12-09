@@ -72,6 +72,11 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL);
 ALTER TABLE base_files ADD COLUMN bytes BLOB;
 CREATE TABLE personal_base_files (path TEXT PRIMARY KEY, bytes BLOB NOT NULL);
 ",
+    // quiet notices: old informational ones no longer show a banner (keep in step with ACTIONABLE)
+    "
+UPDATE notifications SET read = 1
+  WHERE kind NOT IN ('signin', 'conflict', 'local-edit', 'review', 'personal', 'test');
+",
 ];
 
 /// One counted line of GitHub requests (the shell turns the github client's counts into these).

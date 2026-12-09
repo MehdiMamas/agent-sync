@@ -184,7 +184,7 @@ function scenario(name: string): Snapshot {
     case "notifications-plain":
       s.notifications = [
         note(1, "feedback", '"Group did not sync" was filed as #41.', null),
-        note(2, "signin", "GitHub no longer accepts your sign-in.", null),
+        note(2, "signin", "Sign in to GitHub to keep syncing", null),
       ];
       s.unread = 2;
       return s;

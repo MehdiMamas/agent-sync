@@ -256,7 +256,8 @@ fn start(app: &AppHandle, background: bool) -> Result<(), String> {
     let ctx = ctx();
     let home = std::env::home_dir().ok_or("cannot find the home directory")?;
     let state = claude_sync_fs::Home::from_env(&home).state;
-    let env = claude_sync_cli::env(&ctx)?;
+    let mut env = claude_sync_cli::env(&ctx)?;
+    env.gh = Some(std::sync::Arc::new(claude_sync_cli::token::gh_token));
     let h = tauri::async_runtime::block_on(claude_sync_actions::spawn(env, Duration::from_secs(1)))
         .map_err(|e| e.0)?;
     // The hand-over from a v1 daemon ran when the core opened; a live v2 daemon that holds the

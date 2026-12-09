@@ -3,6 +3,7 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{Event, SignInState};
 use crate::msg;
+use claude_sync_engine::traits::Store;
 use claude_sync_github::{device, secrets, Client, Config, Tokens};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -96,6 +97,7 @@ impl Core {
                 self.login = Some(user.login.clone());
                 self.app_mode = t.refresh_token.is_some();
                 self.expired = None;
+                self.set_signed_out_by_user(false);
                 self.signin = SignInState::SignedOut;
                 self.schedule.invites_now();
                 Ok(Event::SignedIn { login: user.login })
@@ -134,6 +136,8 @@ impl Core {
     pub(crate) fn sign_out(&mut self) -> Result<Event> {
         self.client.sign_out();
         secrets::delete(&self.env.secrets)?;
+        // on purpose: `self_heal` must not bring the `gh` sign-in back
+        self.set_signed_out_by_user(true);
         self.login = None;
         self.expired = None;
         self.app_mode = false;
@@ -200,17 +204,54 @@ impl Core {
         true
     }
 
-    /// A 401 anywhere stops the loop with a visible notice (Parity 3).
-    pub(crate) fn note_expired(&mut self) {
-        if self.client.is_expired() && self.expired.is_none() {
-            let who = self.login.clone().unwrap_or_default();
-            let text = msg::session_expired_for(&who);
-            if !self.db.has_unread("signin", &text).unwrap_or(true) {
-                let _ = self
-                    .db
-                    .add_notification("signin", &text, None, (self.env.now)());
-            }
-            self.expired = Some(who);
+    fn set_signed_out_by_user(&self, on: bool) {
+        let _ = Store::write(&self.db, SIGNED_OUT, if on { b"1" } else { b"0" });
+    }
+
+    fn signed_out_by_user(&self) -> bool {
+        matches!(Store::read(&self.db, SIGNED_OUT), Ok(Some(v)) if v == b"1")
+    }
+
+    /// Signed out, or refused, and not on purpose: take the `gh` sign-in, at most once a minute.
+    /// Silent when it works (the token is never logged).
+    pub(crate) fn self_heal(&mut self) {
+        let Some(gh) = self.env.gh.clone() else {
+            return;
+        };
+        let now = self.now();
+        if !self.needs_sign_in() || self.signed_out_by_user() || now - self.last_gh < 60 {
+            return;
+        }
+        self.last_gh = now;
+        if let Some(t) = gh() {
+            self.recover_sign_in(&t);
         }
     }
+
+    /// A 401 anywhere, or a sign-in lost while groups remain (not signed out on purpose), stops
+    /// the loop with one notice (Parity 3).
+    pub(crate) fn note_expired(&mut self) {
+        let lost = self.login.is_none()
+            && !self.signed_out_by_user()
+            && !self.db.groups().unwrap_or_default().is_empty();
+        if self.client.is_expired() && self.expired.is_none() {
+            self.expired = Some(self.login.clone().unwrap_or_default());
+        } else if !lost {
+            self.signin_noted = self.signin_noted && self.needs_sign_in();
+            return;
+        }
+        if !self.signin_noted
+            && !self
+                .db
+                .has_unread("signin", msg::SIGN_IN_NEEDED)
+                .unwrap_or(true)
+        {
+            let _ = self
+                .db
+                .add_notification("signin", msg::SIGN_IN_NEEDED, None, self.now());
+        }
+        self.signin_noted = true;
+    }
 }
+
+const SIGNED_OUT: &str = "signed-out-by-user";

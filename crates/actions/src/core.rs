@@ -33,6 +33,9 @@ pub struct Env {
     /// A test or dev home: personal memory never turns itself on or offers itself (v1 does,
     /// and stays the default); `PersonalOn` still works.
     pub no_auto_personal: bool,
+    /// The sign-in another tool holds (`gh auth token`), asked at most once a minute while
+    /// signed out or refused. `None`: never asked (tests, the CLI daemon, which asks itself).
+    pub gh: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
 }
 
 /// The keychain (or a test map) behind one clonable handle.
@@ -64,6 +67,9 @@ pub struct Core {
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) tx: Option<WeakSender<Msg>>,
     pub(crate) expired: Option<String>,
+    /// When `gh` was last asked, and whether the sign-in notice was already raised.
+    pub(crate) last_gh: i64,
+    pub(crate) signin_noted: bool,
     pub(crate) schedule: Schedule,
     pub(crate) invitations: Vec<InvitationView>,
     pub(crate) discoverable: Vec<crate::model::DiscoverView>,
@@ -249,6 +255,8 @@ impl Core {
             cancel: Arc::default(),
             tx: None,
             expired: None,
+            last_gh: 0,
+            signin_noted: false,
             schedule: Schedule::default(),
             invitations: vec![],
             discoverable: vec![],
@@ -490,6 +498,7 @@ impl Core {
             let _ = self.sync_now();
             self.routine = false;
         }
+        self.self_heal();
         self.note_expired();
         if self.now() - self.last_flush >= 60 {
             self.last_flush = self.now();
@@ -754,6 +763,7 @@ mod tests {
             procs: Arc::new(crate::handover::NoProcs),
             runner: Arc::new(crate::runner::NoRunner),
             no_auto_personal: false,
+            gh: None,
         };
         e.procs = procs;
         e
@@ -828,6 +838,7 @@ mod tests {
             procs: Arc::new(crate::handover::NoProcs),
             runner: Arc::new(crate::runner::NoRunner),
             no_auto_personal: false,
+            gh: None,
         };
         let c = Core::open(env).unwrap();
         c.db.add_group("zed/team", false).unwrap();

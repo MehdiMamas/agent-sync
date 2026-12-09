@@ -75,6 +75,7 @@ impl T {
             procs: Arc::new(claude_sync_actions::handover::NoProcs),
             runner: Arc::new(claude_sync_actions::runner::NoRunner),
             no_auto_personal: self.no_auto.load(Ordering::SeqCst),
+            gh: None,
         }
     }
     async fn mock(&self, verb: &str, p: &str, status: u16, body: serde_json::Value) {
@@ -560,9 +561,82 @@ async fn invitations_and_pause_and_a_401_stops_the_loop() {
     h.send(Command::WindowOpened).await.unwrap();
     let s = h.snapshot();
     assert_eq!(s.session_expired.as_deref(), Some("ann"));
-    assert!(s.notifications.iter().any(|n| n
-        .text
-        .contains("GitHub no longer accepts the sign-in of ann")));
+    let signin: Vec<_> = s
+        .notifications
+        .iter()
+        .filter(|n| n.kind == "signin")
+        .collect();
+    assert_eq!(signin.len(), 1);
+    assert_eq!(signin[0].text, "Sign in to GitHub to keep syncing");
+    assert!(!signin[0].read);
+}
+
+/// An env whose `gh` answers `token` and counts how often it was asked.
+fn with_gh(t: &T, token: Option<&'static str>) -> (Env, Arc<std::sync::atomic::AtomicUsize>) {
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let a = asked.clone();
+    let mut env = t.env("cid");
+    env.gh = Some(Arc::new(move || {
+        a.fetch_add(1, Ordering::SeqCst);
+        token.map(String::from)
+    }));
+    (env, asked)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_emptied_keychain_is_refilled_from_gh_with_no_notice() {
+    let t = T::new().await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    let (env, asked) = with_gh(&t, Some("ghtok"));
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let s = h.snapshot();
+    assert_eq!(s.login.as_deref(), Some("ann"));
+    assert!(s.notifications.is_empty(), "{:?}", s.notifications);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert!(t.secrets.get("ann").unwrap().is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_signing_out_on_purpose_gh_is_never_asked() {
+    let t = T::new().await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    t.secrets
+        .set("ann", &claude_sync_github::Tokens::plain("tok").to_secret())
+        .unwrap();
+    t.secrets.set("@current", "ann").unwrap();
+    let (env, asked) = with_gh(&t, Some("ghtok"));
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    h.send(Command::SignOut).await.unwrap();
+    t.clock.fetch_add(3600, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    let s = h.snapshot();
+    assert!(s.login.is_none());
+    assert!(s.notifications.is_empty(), "{:?}", s.notifications);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_sign_in_that_gh_cannot_fix_raises_one_notice() {
+    let t = T::new().await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    let (env, asked) = with_gh(&t, None);
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "at most one try a minute");
+    assert!(
+        h.snapshot().notifications.is_empty(),
+        "no groups: nothing was lost"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -4286,7 +4360,7 @@ mod feedback {
         h.send(Command::RetryFeedback).await.unwrap();
         assert_eq!(posts(&t).await.len(), 1, "sent once, the queue is empty");
         let s = h.snapshot();
-        assert_eq!(s.unread, 1);
+        assert_eq!(s.unread, 0, "a filed report is quiet");
         assert_eq!(s.notifications[0].text, "\"Slow\" was filed as #9.");
         h.send(Command::RetryFeedback).await.unwrap();
         assert_eq!(posts(&t).await.len(), 1);
@@ -4881,6 +4955,8 @@ mod plugins {
                 Some("zed/team".to_string())
             )]
         );
+
+        assert_eq!(h.snapshot().unread, 0, "a plugins notice is quiet");
 
         // Retry runs it now; the install works this time and only the cap problem is left
         std::fs::remove_file(t.dir.path().join("fail")).unwrap();
