@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node '/Users/mehdi/Projects/Git/claude-sync/.codex/hooks/guard-files.mjs'",
+            "command": "node .codex/hooks/guard-files.mjs",
             "timeout": 10
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node '/Users/mehdi/Projects/Git/claude-sync/.codex/hooks/format-rust.mjs'",
+            "command": "node .codex/hooks/format-rust.mjs",
             "timeout": 30
           }
         ]

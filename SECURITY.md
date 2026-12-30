@@ -2,10 +2,7 @@
 
 Please do not report security problems in a public issue, and do not use the app's feedback form for them: feedback becomes a public issue under your GitHub account.
 
-Report them privately instead:
-
-- On GitHub: open this repo's **Security** tab and click **Report a vulnerability** (a private advisory only the maintainer can read).
-- Or by email: mehdimamasxd@gmail.com.
+Report them privately instead: open this repo's **Security** tab and click **Report a vulnerability**, or go straight to the [private report form](https://github.com/MehdiMamas/agent-sync/security/advisories/new). Only the maintainer can read it.
 
 Say what the problem is, how to reproduce it, and which version and operating system you used. You will get an answer as soon as possible. Fixes ship in a new release, and the app updates itself.
 
