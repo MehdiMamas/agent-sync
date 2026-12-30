@@ -597,8 +597,22 @@ fn seed(t: &T, last: Option<&str>, group: bool) {
     }
 }
 
-async fn settle() {
-    tokio::time::sleep(Duration::from_millis(300)).await;
+/// Wait until the background loop has run whole passes that began after this call. A fixed sleep
+/// is too short on a busy computer. Needs a loop with a short tick.
+async fn settle(h: &Handle) {
+    let mut seen = h.watch();
+    // The loop publishes its state after every pass, but also inside a pass and when the file
+    // watcher wakes it. Several rounds, so one of those never counts as the pass waited for.
+    for _ in 0..3 {
+        // the loop runs one thing at a time: a reply means whatever ran before is finished
+        h.send(Command::SignInCancel).await.unwrap();
+        seen.borrow_and_update();
+        tokio::time::timeout(Duration::from_secs(30), seen.changed())
+            .await
+            .expect("the loop ran no pass")
+            .unwrap();
+    }
+    h.send(Command::SignInCancel).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -611,7 +625,7 @@ async fn an_emptied_keychain_is_refilled_from_gh_with_no_notice() {
     let h = spawn_with(env, Duration::from_millis(20), None)
         .await
         .unwrap();
-    settle().await;
+    settle(&h).await;
     let s = h.snapshot();
     assert_eq!(s.login.as_deref(), Some("ann"));
     assert!(s.notifications.is_empty(), "{:?}", s.notifications);
@@ -629,7 +643,7 @@ async fn a_gh_account_that_is_not_the_last_one_is_not_taken_and_groups_stay() {
     let h = spawn_with(env, Duration::from_millis(20), None)
         .await
         .unwrap();
-    settle().await;
+    settle(&h).await;
     let s = h.snapshot();
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     assert!(s.login.is_none());
@@ -656,7 +670,7 @@ async fn with_no_last_login_gh_is_never_asked() {
         .await
         .unwrap();
     t.clock.fetch_add(3600, Ordering::SeqCst);
-    settle().await;
+    settle(&h).await;
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     let s = h.snapshot();
     assert!(s.login.is_none());
@@ -678,7 +692,7 @@ async fn after_signing_out_on_purpose_gh_is_never_asked() {
         .unwrap();
     h.send(Command::SignOut).await.unwrap();
     t.clock.fetch_add(3600, Ordering::SeqCst);
-    settle().await;
+    settle(&h).await;
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     let s = h.snapshot();
     assert!(s.login.is_none());
@@ -695,7 +709,7 @@ async fn a_lost_sign_in_that_gh_cannot_fix_raises_one_notice_and_backs_off() {
     let h = spawn_with(env, Duration::from_millis(20), None)
         .await
         .unwrap();
-    settle().await;
+    settle(&h).await;
     let n = || asked.load(Ordering::SeqCst);
     assert_eq!(n(), 1);
     let s = h.snapshot();
@@ -709,7 +723,7 @@ async fn a_lost_sign_in_that_gh_cannot_fix_raises_one_notice_and_backs_off() {
     // 1 min after the first miss, 5 min after the second, then 30 min
     for (secs, want) in [(30, 1), (31, 2), (200, 2), (100, 3), (1700, 3), (100, 4)] {
         t.clock.fetch_add(secs, Ordering::SeqCst);
-        settle().await;
+        settle(&h).await;
         assert_eq!(n(), want, "after +{secs} s");
     }
     assert_eq!(h.snapshot().notifications.len(), 1, "still one notice");
@@ -739,11 +753,11 @@ async fn a_new_sign_in_clears_the_gh_backoff_of_an_old_outage() {
     let h = spawn_with(env, Duration::from_millis(20), None)
         .await
         .unwrap();
-    settle().await;
+    settle(&h).await;
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     for secs in [61, 301] {
         t.clock.fetch_add(secs, Ordering::SeqCst);
-        settle().await;
+        settle(&h).await;
     }
     assert_eq!(asked.load(Ordering::SeqCst), 3); // three misses: now a 30 min wait
     h.send(Command::SignInStart { app: false }).await.unwrap();
@@ -778,7 +792,7 @@ async fn a_new_sign_in_clears_the_gh_backoff_of_an_old_outage() {
     }
     t.clock.fetch_add(1700, Ordering::SeqCst);
     h.send(Command::WindowOpened).await.unwrap();
-    settle().await;
+    settle(&h).await;
     assert_eq!(asked.load(Ordering::SeqCst), 4);
 }
 
@@ -2934,7 +2948,7 @@ mod personal {
         /// Move the clock and let the background tick run a pass.
         async fn later(&self, secs: i64) {
             self.t.clock.fetch_add(secs, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            super::settle(&self.h).await;
         }
     }
 
@@ -5366,7 +5380,7 @@ async fn a_renewed_sign_in_is_saved_and_refreshed_once() {
         .unwrap();
     t.clock.fetch_add(3600, Ordering::SeqCst);
     h.send(Command::WindowOpened).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    settle(&h).await;
     let posts = t
         .server
         .received_requests()
