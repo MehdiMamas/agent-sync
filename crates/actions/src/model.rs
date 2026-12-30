@@ -63,7 +63,7 @@ ts! {
         /// When the last pass failed for this group; `last_sync` is untouched.
         pub failed_at: Option<i64>,
         pub off: bool,
-        /// The scheduled script on this computer delivers this group (the move is done).
+        /// The scheduled script on this computer delivers this group.
         pub script: bool,
         /// Logins invited to this group that GitHub has not seen accepted (host only).
         pub pending_invites: Vec<String>,

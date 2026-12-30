@@ -26,7 +26,7 @@ syncing: boolean,
  */
 failedAt: number | null, off: boolean, 
 /**
- * The scheduled script on this computer delivers this group (the move is done).
+ * The scheduled script on this computer delivers this group.
  */
 script: boolean, 
 /**

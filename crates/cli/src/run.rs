@@ -101,11 +101,6 @@ pub(crate) fn env_in_dev(ctx: &Ctx, dev: bool) -> Result<Env, Fail> {
         } else {
             claude_sync_actions::handover::system()
         },
-        runner: if ctx.home.is_some() {
-            Arc::new(claude_sync_actions::runner::NoRunner)
-        } else {
-            claude_sync_actions::runner::system()
-        },
         // dev-home.sh sets it: a test home never joins the person's real personal repo
         no_auto_personal: std::env::var_os("CLAUDE_SYNC_NO_AUTO_PERSONAL").is_some(),
         gh: None,
@@ -405,7 +400,6 @@ fn sync(ctx: &Ctx) -> Res {
     let Event::Synced { files, failed, .. } = core.handle(Command::SyncNow)? else {
         return Err("the sync produced no report".into());
     };
-    core.runner_settle();
     let s = core.snapshot();
     let mut text = String::new();
     for g in &s.groups {

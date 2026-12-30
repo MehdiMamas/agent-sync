@@ -6,9 +6,9 @@ use crate::model::{DiscoverView, Event};
 use crate::msg;
 
 /// v1 `DEFAULT_REPO`: the repo name a new group gets.
-const DEFAULT_REPO: &str = "agent-sync-data";
+pub(crate) const DEFAULT_REPO: &str = "agent-sync-data";
 /// The name before the rename; an invitation to it still counts as a group.
-const OLD_DEFAULT_REPO: &str = "claude-sync-data";
+pub(crate) const OLD_DEFAULT_REPO: &str = "claude-sync-data";
 use claude_sync_engine::formats::group::{GroupFile, FILE, TOPIC};
 use claude_sync_engine::formats::Doc;
 use claude_sync_engine::traits::{Remote, Store};
@@ -189,8 +189,8 @@ impl Core {
         let me = self.me()?;
         self.db
             .add_group(&info.full_name, o.eq_ignore_ascii_case(&me))?;
-        // a rejoin after the move: off at once, not only at the next pass
-        self.runner_heal();
+        // a group the scheduled script delivers: off at once, not only at the next pass
+        self.script_heal();
         self.discoverable
             .retain(|d| !d.repo.eq_ignore_ascii_case(&info.full_name));
         let warning = if doc.value.sync.plugins {
