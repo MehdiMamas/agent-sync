@@ -85,6 +85,8 @@ pub enum Cmd {
     },
     /// Print the version
     Version,
+    /// Print a script that completes these commands when you press Tab
+    Completions { shell: clap_complete::Shell },
     /// Started by the OS scheduler, not typed
     #[command(hide = true)]
     RunJob {
@@ -142,6 +144,25 @@ pub enum ServiceCmd {
     Install,
     Remove,
     Status,
+}
+
+/// The completion script of a shell, for the program called `name`.
+pub fn completions(shell: clap_complete::Shell, name: &'static str) -> String {
+    use clap::CommandFactory;
+    let tree = Cli::command();
+    // clap_complete also offers hidden commands, so the script gets a tree without them.
+    let mut visible = clap::Command::new(name)
+        .disable_version_flag(true)
+        .disable_help_subcommand(true)
+        .args(tree.get_arguments().cloned())
+        .subcommands(tree.get_subcommands().filter(|c| !c.is_hide_set()).cloned());
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut visible, name, &mut script);
+    // clap_complete 4.6 cuts a name with a dash apart in one half of the bash script, so
+    // `agent-sync ssh <Tab>` would offer files. Both halves get the same label here.
+    let label = name.replace('-', "__");
+    let cut = label.replace("__", "__subcmd__");
+    String::from_utf8_lossy(&script).replace(&cut, &label)
 }
 
 /// The visible command names, in order (a test pins them).

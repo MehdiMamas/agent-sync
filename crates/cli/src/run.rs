@@ -245,6 +245,11 @@ pub(crate) fn execute(ctx: &Ctx, cmd: Cmd) -> Res {
             ServiceCmd::Status => service::status()?,
         })),
         Cmd::Update { check } => update(ctx, check),
+        Cmd::Completions { shell } => {
+            let script = crate::tree::completions(shell, ctx.name);
+            let json = json!({ "shell": shell.to_string(), "script": script });
+            Ok(Out::new(script, json))
+        }
         Cmd::Version => Ok(Out::new(
             format!("{} {}", ctx.name, ctx.version),
             json!({ "version": ctx.version }),
