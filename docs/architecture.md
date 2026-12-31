@@ -83,9 +83,10 @@ schedules.json          scheduled Claude Code jobs (§17); repo only, never plac
 
 ### Sharing your CLAUDE.md
 
-A person's own `~/.claude/CLAUDE.md` often holds the very instructions a group wants. The app offers it in two places:
+A person's own `~/.claude/CLAUDE.md` often holds the very instructions a group wants. A new group starts empty, and the host shares it from the group screen:
 
-- **Create a group.** The form has "Share my CLAUDE.md with the group" (checked when there is text) and an editable preview. The group repo's first `CLAUDE.md` is the text in the preview; unchecked or blank, it is `# <group name>`.
+- **Create a group.** The new group starts without a `CLAUDE.md`; the host adds text from the group screen.
+- **Not in the 2.x window yet.** The engine has the commands (`ShareClaudeMd`, `ShareSkill`), but no screen calls them. The rest of this section describes the 1.x screen.
 - **A group you host.** "Share my CLAUDE.md" on the group screen, next to "Share one of your skills", opens the same preview. The text is appended under a `## From <login>` heading, committed as `<login>@<device>: share CLAUDE.md`, and pushed like any other change (a concurrent push means fetch and try again, §6). Text the group's `CLAUDE.md` already has is not appended again, and the app says so. A group with `sync.claudeMd` off refuses it.
 
 **Privacy.** The preview is the user's own text: everything outside the managed block (§7), without group import lines, the same text personal memory syncs (§16). Secrets are redacted with the §9 patterns before it is shown and again before it is committed, and the commit still goes through the secret scan. One line above the preview says: "Everyone in the group will see this text, so remove personal details such as emails, names and tokens." What is committed is what the preview holds after the user's edits.
