@@ -8,6 +8,20 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// Text of one "create a tree" request. A change with more text is split over several requests.
+const TREE_TEXT_MAX: usize = 2 * 1024 * 1024;
+/// Files of one "create a tree" request.
+const TREE_FILES_MAX: usize = 500;
+
+/// Git's id of a file: sha1 of `blob <len>\0<bytes>`.
+fn blob_id(bytes: &[u8]) -> String {
+    use sha1::{Digest, Sha1};
+    let mut h = Sha1::new();
+    h.update(format!("blob {}\0", bytes.len()));
+    h.update(bytes);
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Topic that marks a repo as a group.
 pub const TOPIC: &str = "agent-sync-group";
 /// Name of the ruleset that keeps everyone but admins from pushing to main.
@@ -478,7 +492,7 @@ impl Client {
             .sha)
     }
 
-    /// `entries`: `{path, mode, type, sha}` (`sha: null` deletes).
+    /// `entries`: `{path, mode, type}` with `sha` (`null` deletes) or `content`.
     pub fn create_tree(
         &self,
         o: &str,
@@ -491,6 +505,65 @@ impl Client {
             .send(Method::POST, &rp(o, r, "/git/trees"), Some(&body))?
             .json::<Sha>()?
             .sha)
+    }
+
+    /// The tree `base` with `files` changed (`None` deletes). Text goes inside the tree request;
+    /// a file that isn't UTF-8, has a NUL or is very large is uploaded first, once: its id is
+    /// remembered, so a try that failed halfway does not upload it again.
+    pub fn save_tree<'a>(
+        &self,
+        o: &str,
+        r: &str,
+        base: &str,
+        files: impl IntoIterator<Item = (&'a String, Option<&'a Vec<u8>>)>,
+    ) -> Result<String> {
+        let key = format!("{o}/{r}").to_lowercase();
+        let (mut base, mut made) = (base.to_string(), false);
+        let (mut entries, mut size) = (vec![], 0usize);
+        let mut sent: Vec<(String, Vec<u8>)> = vec![];
+        for (path, bytes) in files {
+            let mut e = json!({"path": path, "mode": "100644", "type": "blob"});
+            let mut add = 0;
+            match bytes {
+                None => e["sha"] = Value::Null,
+                Some(b) => {
+                    let id = blob_id(b);
+                    match std::str::from_utf8(b) {
+                        Ok(t) if b.len() <= TREE_TEXT_MAX && !b.contains(&0) => {
+                            e["content"] = t.into();
+                            add = b.len();
+                            sent.push((id, b.clone()));
+                        }
+                        _ => {
+                            let up = self
+                                .blob_memo()
+                                .get(&key)
+                                .is_some_and(|m| m.contains_key(&id));
+                            if !up {
+                                self.create_blob(o, r, b)?;
+                                let mut memo = self.blob_memo();
+                                memo.entry(key.clone())
+                                    .or_default()
+                                    .insert(id.clone(), b.clone());
+                            }
+                            e["sha"] = id.into();
+                        }
+                    }
+                }
+            }
+            if entries.len() == TREE_FILES_MAX || (size > 0 && size + add > TREE_TEXT_MAX) {
+                base = self.create_tree(o, r, &base, &entries)?;
+                (made, size) = (true, 0);
+                entries.clear();
+            }
+            size += add;
+            entries.push(e);
+        }
+        if !entries.is_empty() || !made {
+            base = self.create_tree(o, r, &base, &entries)?;
+        }
+        self.blob_memo().entry(key).or_default().extend(sent);
+        Ok(base)
     }
 
     pub fn create_commit(

@@ -121,6 +121,24 @@ fn a_chosen_state_folder_is_never_moved() {
 }
 
 #[test]
+fn a_chosen_state_folder_keeps_its_place_and_its_database_gets_the_new_name() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path();
+    write(&home.join("mine/claude-sync.db"), "db");
+    write(&home.join("mine/claude-sync.db-wal"), "wal");
+    let h = Home::with(home, None, Some(home.join("mine").into()));
+    assert!(!migrate(&h).unwrap().is_empty());
+    let read = |f: &str| std::fs::read_to_string(home.join("mine").join(f)).unwrap();
+    assert_eq!(read("agent-sync.db"), "db");
+    assert_eq!(read("agent-sync.db-wal"), "wal");
+    assert!(!home.join("mine/claude-sync.db").exists());
+    // a database that already has the new name is never replaced
+    write(&home.join("mine/claude-sync.db"), "older");
+    assert!(migrate(&h).unwrap().is_empty());
+    assert_eq!(read("agent-sync.db"), "db");
+}
+
+#[test]
 fn an_ssh_conf_next_to_a_new_one_stays_and_the_include_waits_for_the_new_file() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path();

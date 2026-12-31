@@ -9,7 +9,6 @@ use agent_sync_engine::plan::FileSet;
 use agent_sync_engine::traits::Remote;
 use agent_sync_github::api::Pull;
 use agent_sync_github::Error as GhError;
-use serde_json::json;
 use std::collections::BTreeMap;
 
 pub(crate) const PREFIX: &str = "proposal/";
@@ -51,12 +50,7 @@ impl Core {
             .head(None)?
             .ok_or_else(|| Error::new(msg::not_a_group(repo)))?;
         let base = c.tree(o, n, &head.sha, false)?.sha;
-        let mut entries = vec![];
-        for (p, b) in files {
-            let sha = c.create_blob(o, n, b)?;
-            entries.push(json!({"path": p, "mode": "100644", "type": "blob", "sha": sha}));
-        }
-        let tree = c.create_tree(o, n, &base, &entries)?;
+        let tree = c.save_tree(o, n, &base, files.iter().map(|(p, b)| (p, Some(b))))?;
         let title = format!("{me}: {what}");
         let commit = c.create_commit(
             o,

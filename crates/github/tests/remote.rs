@@ -84,7 +84,7 @@ fn files_downloads_each_blob_once_and_reuses_unchanged_ones() {
 }
 
 #[test]
-fn push_makes_blobs_a_tree_on_the_parents_tree_a_commit_and_moves_the_ref() {
+fn push_makes_a_tree_with_the_text_on_the_parents_tree_a_commit_and_moves_the_ref() {
     let s = Srv::new();
     s.mount(
         Mock::given(method("GET"))
@@ -97,15 +97,14 @@ fn push_makes_blobs_a_tree_on_the_parents_tree_a_commit_and_moves_the_ref() {
     s.mount(
         Mock::given(method("POST"))
             .and(path("/repos/o/r/git/blobs"))
-            .and(body_partial_json(json!({"content": "aGk="})))
-            .respond_with(ResponseTemplate::new(201).set_body_json(json!({"sha": "b9"})))
-            .expect(1),
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0),
     );
     s.mount(
         Mock::given(method("POST"))
             .and(path("/repos/o/r/git/trees"))
             .and(body_partial_json(json!({"base_tree": "t1", "tree": [
-        {"path": "CLAUDE.md", "sha": "b9"}, {"path": "old.md", "sha": null}]})))
+        {"path": "CLAUDE.md", "content": "hi"}, {"path": "old.md", "sha": null}]})))
             .respond_with(ResponseTemplate::new(201).set_body_json(json!({"sha": "t2"})))
             .expect(1),
     );
@@ -276,4 +275,128 @@ fn a_failed_blob_read_keeps_the_cache_for_the_next_read() {
     assert_eq!(f["b.md"], b"b");
     // a third read is all cached
     r.files("c1", &BTreeMap::new()).unwrap();
+}
+
+/// The answers of a push that works, except `POST git/blobs`.
+fn push_works(s: &Srv) {
+    let ok = |c, v| ResponseTemplate::new(c).set_body_json(v);
+    for (m, p, a) in [
+        ("GET", "trees/c1", ok(200, json!({"sha": "t1", "tree": []}))),
+        ("POST", "trees", ok(201, json!({"sha": "t2"}))),
+        ("POST", "commits", ok(201, json!({"sha": "c2"}))),
+        ("PATCH", "refs/heads/main", ok(200, json!({}))),
+    ] {
+        s.mount(
+            Mock::given(method(m))
+                .and(path(format!("/repos/o/r/git/{p}")))
+                .respond_with(a),
+        );
+    }
+}
+
+/// The bodies of the POST requests to `git/<what>`.
+fn posted(s: &Srv, what: &str) -> Vec<serde_json::Value> {
+    s.requests()
+        .iter()
+        .filter(|r| r.method.as_str() == "POST" && r.url.path() == format!("/repos/o/r/git/{what}"))
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect()
+}
+
+#[test]
+fn twenty_text_files_are_one_tree_request_and_no_upload() {
+    let s = Srv::new();
+    push_works(&s);
+    let r = GithubRemote::new(s.client(), "o", "r", "main");
+    let pushes: BTreeMap<_, _> = (0..20)
+        .map(|i| {
+            (
+                format!("f{i:02}.md"),
+                Some(format!("é {i}\r\n").into_bytes()),
+            )
+        })
+        .collect();
+    assert_eq!(r.push("c1", &pushes, "m").unwrap(), "c2");
+    assert!(posted(&s, "blobs").is_empty());
+    let trees = posted(&s, "trees");
+    assert_eq!(trees.len(), 1);
+    for (i, e) in trees[0]["tree"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(e["path"], format!("f{i:02}.md"));
+        assert_eq!(e["content"], format!("é {i}\r\n"));
+        assert!(e.get("sha").is_none());
+    }
+}
+
+#[test]
+fn files_that_are_not_plain_text_are_uploaded_byte_for_byte_and_only_once() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let s = Srv::new();
+    push_works(&s);
+    // the first upload works, the second is refused once: the try after it starts there
+    let up = |c| {
+        Mock::given(method("POST"))
+            .and(path("/repos/o/r/git/blobs"))
+            .respond_with(ResponseTemplate::new(c).set_body_json(json!({"sha": "x"})))
+    };
+    s.mount(up(201).up_to_n_times(1));
+    s.mount(up(500).up_to_n_times(1));
+    s.mount(up(201));
+    let r = GithubRemote::new(s.client(), "o", "r", "main");
+    let (bad, nul) = (vec![0xff, 0xfe, 1, 13, 10], b"a\0b".to_vec());
+    let pushes = BTreeMap::from([
+        ("a.bin".to_string(), Some(bad.clone())),
+        ("b.bin".to_string(), Some(nul.clone())),
+        ("c.md".to_string(), Some(b"c".to_vec())),
+    ]);
+    r.push("c1", &pushes, "m").unwrap_err();
+    assert!(posted(&s, "trees").is_empty());
+    r.push("c1", &pushes, "m").unwrap();
+    let got: Vec<_> = posted(&s, "blobs")
+        .iter()
+        .map(|b| STANDARD.decode(b["content"].as_str().unwrap()).unwrap())
+        .collect();
+    assert_eq!(got, [bad, nul.clone(), nul]);
+    let trees = posted(&s, "trees");
+    // git hash-object of the two files
+    assert_eq!(
+        trees[0]["tree"][0]["sha"],
+        "8edbce6ebf90b92332abc478163fbf717c411fcb"
+    );
+    assert_eq!(
+        trees[0]["tree"][1]["sha"],
+        "20b5be91886d0b6f26dc98a225c0dac05fe2c86e"
+    );
+    assert_eq!(trees[0]["tree"][2]["content"], "c");
+}
+
+#[test]
+fn a_large_change_is_split_and_each_part_builds_on_the_one_before() {
+    let s = Srv::new();
+    s.mount(
+        Mock::given(method("POST"))
+            .and(path("/repos/o/r/git/trees"))
+            .and(body_partial_json(json!({"base_tree": "t1"})))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({"sha": "part1"})))
+            .expect(1),
+    );
+    s.mount(
+        Mock::given(method("POST"))
+            .and(path("/repos/o/r/git/trees"))
+            .and(body_partial_json(json!({"base_tree": "part1"})))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({"sha": "part2"})))
+            .expect(1),
+    );
+    let files: BTreeMap<_, _> = (0..3)
+        .map(|i| (format!("{i}.md"), vec![b'a' + i as u8; 900 * 1024]))
+        .collect();
+    let c = s.client();
+    let sha = c
+        .save_tree("o", "r", "t1", files.iter().map(|(p, b)| (p, Some(b))))
+        .unwrap();
+    assert_eq!(sha, "part2");
+    let sizes: Vec<_> = posted(&s, "trees")
+        .iter()
+        .map(|t| t["tree"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(sizes, [2, 1]);
 }

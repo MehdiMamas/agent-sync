@@ -41,6 +41,8 @@ fn offenders(rel: &str, text: &str) -> Vec<String> {
     text.lines()
         .enumerate()
         .filter(|(_, l)| {
+            // clap's `Command` describes the command line, it starts nothing
+            let l = l.replace("clap::Command::new(", "");
             (l.contains("Command::new(") || l.contains("clippy::disallowed_methods"))
                 && !l.trim_start().starts_with("//")
         })
@@ -108,6 +110,12 @@ fn the_scan_catches_a_raw_spawn() {
     let tokio = "let c = tokio::process::Command::new(\"x\");";
     assert_eq!(
         offenders("crates/fs/src/x.rs", tokio),
+        ["crates/fs/src/x.rs:1"]
+    );
+    let clap = "let c = clap::Command::new(name);";
+    assert!(offenders("crates/fs/src/x.rs", clap).is_empty());
+    assert_eq!(
+        offenders("crates/fs/src/x.rs", &format!("{clap} {tokio}")),
         ["crates/fs/src/x.rs:1"]
     );
     let allow = "#[allow(clippy::disallowed_methods)]";
