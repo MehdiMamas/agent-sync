@@ -25,6 +25,10 @@ fn exit_codes() {
         (vec!["remove-jobs"], 2),
         (vec!["version"], 0),
         (vec!["--version"], 0),
+        (vec!["completions", "bash"], 0),
+        (vec!["completions", "fish", "--json"], 0),
+        (vec!["completions"], 2),
+        (vec!["completions", "bogus"], 2),
         (vec!["status"], 0),
         (vec!["status", "--json"], 0),
         (vec!["ssh", "enable"], 0),
@@ -58,12 +62,61 @@ fn exit_codes() {
 fn every_agents_md_command_is_in_the_tree() {
     let names = command_names();
     for c in [
-        "login", "logout", "groups", "join", "leave", "sync", "status", "personal", "ssh",
-        "activity", "packs", "review", "daemon", "service", "update", "version",
+        "login",
+        "logout",
+        "groups",
+        "join",
+        "leave",
+        "sync",
+        "status",
+        "personal",
+        "ssh",
+        "activity",
+        "packs",
+        "review",
+        "daemon",
+        "service",
+        "update",
+        "version",
+        "completions",
     ] {
         assert!(names.iter().any(|n| n == c), "{c}");
     }
     assert!(!names.iter().any(|n| n == "run-job" || n == "remove-jobs"));
+}
+
+#[test]
+fn completions_have_every_visible_command_and_no_hidden_one() {
+    use clap_complete::Shell;
+    for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
+        let script = agent_sync_cli::tree::completions(shell, "agent-sync");
+        for c in command_names() {
+            let word = |b: char| !(b.is_alphanumeric() || b == '-' || b == '_');
+            assert!(script.split(word).any(|w| w == c), "{shell}: {c}");
+        }
+        for w in ["enable", "alias", "accept", "install"] {
+            assert!(script.contains(w), "{shell}: {w}");
+        }
+        assert!(
+            !script.contains("run-job") && !script.contains("remove-jobs"),
+            "{shell}"
+        );
+        if shell == Shell::Bash {
+            // each label that a command sets has its own list of words
+            for label in script
+                .split("cmd=\"")
+                .skip(1)
+                .map(|s| &s[..s.find('"').unwrap()])
+            {
+                assert!(
+                    label.is_empty() || script.contains(&format!("\n        {label})\n")),
+                    "{label}"
+                );
+            }
+        }
+        // the app answers as `agent-sync`, so its script is for that name
+        assert!(!script.contains("agent-sync-cli"), "{shell}");
+    }
 }
 
 #[test]

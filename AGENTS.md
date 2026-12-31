@@ -27,7 +27,7 @@ Every setting lives in exactly one scope: group, personal or project. There are 
 
 ## Headless command line (`agent-sync-cli`)
 `crates/cli` is a separate binary with no GUI and no WebKit; it depends on `agent-sync-github` with `default-features = false` (no Linux keyring), so `cargo test -p agent-sync-cli` is the headless build. Exit code: 0 done, 1 failed, 2 wrong usage; `--json` for machine output.
-- Commands: `login` (device flow), `logout`, `groups`, `join <owner/repo>`, `leave`, `sync`, `status`, `personal status|enable|disable`, `ssh status|enable|disable|alias <name>`, `activity status|enable|disable`, `packs [list|setup|check|on|off <id>] [--group owner/repo]`, `review list|accept|undo <id>`, `daemon`, `service install|remove|status`, `update [--check]`, `version`. `run-job` is hidden: the OS tasks of group jobs call it.
+- Commands: `login` (device flow), `logout`, `groups`, `join <owner/repo>`, `leave`, `sync`, `status`, `personal status|enable|disable`, `ssh status|enable|disable|alias <name>`, `activity status|enable|disable`, `packs [list|setup|check|on|off <id>] [--group owner/repo]`, `review list|accept|undo <id>`, `daemon`, `service install|remove|status`, `update [--check]`, `version`, `completions <bash|zsh|fish>`. `run-job` is hidden: the OS tasks of group jobs call it.
 - The token is the file `~/.agent-sync/app/token` (mode 0600), not the keyring. The daemon reloads it each pass.
 - `service install` writes a systemd user unit when systemd runs, else an `@reboot` crontab line plus a 5-minute check. `daemon.lock` keeps one daemon alive.
 - Syncs from the app and the CLI share `<state>/sync.lock`, so they never run at once.

@@ -87,6 +87,16 @@ agent-sync-cli service install  # keeps it syncing (systemd user unit, or cron)
 
 Before the first join it backs up your `CLAUDE.md` to `~/.agent-sync/app/backup/` and removes group text you had pasted into it. `agent-sync-cli update` installs newer releases. Run `agent-sync-cli` with no arguments for every command.
 
+To complete the commands with Tab, add one line for your shell:
+
+```sh
+echo 'source <(agent-sync-cli completions bash)' >> ~/.bashrc
+echo 'source <(agent-sync-cli completions zsh)' >> ~/.zshrc    # after the line with compinit
+agent-sync-cli completions fish > ~/.config/fish/completions/agent-sync-cli.fish
+```
+
+The app's own command `agent-sync` has the same: `agent-sync completions bash`.
+
 ## SSH between your own computers
 
 Turn on SSH between your own computers with `agent-sync-cli ssh enable` (or `agent-sync ssh enable`, the same in the app). Each of your computers then publishes its public key and name through your personal repo, and the others add them: the key goes into a marked block of `~/.ssh/authorized_keys` (only from Tailscale addresses, no agent or X11 forwarding) and the name into `~/.ssh/agent-sync.conf`, which `~/.ssh/config` includes on its first line. After the next sync you can type `ssh mac` or `ssh pc`; change this computer's name with `ssh alias <name>`. It needs Tailscale (or a reachable host name) and the SSH server turned on (macOS: Remote Login). The choice is for all your computers; `ssh disable` removes everything it wrote. Personal memory sync must be on, since the records travel through it. Windows gets the names but its `authorized_keys` is not changed.
