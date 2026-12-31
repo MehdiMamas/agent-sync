@@ -73,7 +73,7 @@ const base = (): Snapshot => ({
   personal: {
     on: false,
     offer: false,
-    repo: "alex-host/claude-sync-personal",
+    repo: "alex-host/agent-sync-personal",
     newDevicesJoin: true,
     kindsOff: [],
     devices: [
@@ -342,7 +342,7 @@ function scenario(name: string): Snapshot {
       s.personal.stays = ["memory/big-notes.md: not synced, it is over 256 KiB"];
       if (name === "settings-public")
         s.personal.error =
-          "Stopped: alex-host/claude-sync-personal is public now. Nothing more is pushed until it is private again.";
+          "Stopped: alex-host/agent-sync-personal is public now. Nothing more is pushed until it is private again.";
       return s;
     case "settings-app":
       s.appMode = true;
@@ -683,7 +683,7 @@ export function fakeBackend(search: string): Backend {
       case "conflictOpen":
         return {
           kind: "path",
-          data: `/home/me/.claude-sync/state/conflicts/${cmd.data.path}`,
+          data: `/home/me/.agent-sync/app/state/conflicts/${cmd.data.path}`,
         };
       case "conflictDelete":
         conflicts = conflicts.filter(
@@ -982,7 +982,7 @@ export function fakeBackend(search: string): Backend {
       case "jobFile":
         return {
           kind: "path",
-          data: cmd.data.id === "idle" ? null : `/home/me/.claude-sync/jobs/${cmd.data.id}.log`,
+          data: cmd.data.id === "idle" ? null : `/home/me/.agent-sync/app/jobs/${cmd.data.id}.log`,
         };
       case "contents": {
         const it = (kind: string, name: string) => ({ kind, name });

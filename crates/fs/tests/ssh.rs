@@ -1,5 +1,5 @@
-use claude_sync_fs::ssh::{pass, Env, Os, Probe, Record};
-use claude_sync_fs::Home;
+use agent_sync_fs::ssh::{pass, Env, Os, Probe, Record};
+use agent_sync_fs::Home;
 use std::path::Path;
 
 struct P {
@@ -70,11 +70,11 @@ fn peers_are_written_into_the_marked_block_conf_and_include_and_removed_again() 
     let ak = std::fs::read_to_string(h.ssh.join("authorized_keys")).unwrap();
     assert!(ak.starts_with("ssh-rsa KEEP mine\n# >>> claude-sync peers >>>\n"));
     assert!(ak.contains("from=\"100.64.0.0/10,fd7a:115c:a1e0::/48,192.168.0.0/16\",no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAApeer claude-sync:laptop"));
-    let conf = std::fs::read_to_string(h.ssh.join("claude-sync.conf")).unwrap();
+    let conf = std::fs::read_to_string(h.ssh.join("agent-sync.conf")).unwrap();
     assert!(conf.contains("Host laptop\n  HostName 100.64.0.7\n  User sam\n  HostKeyAlias 100.64.0.7\n  ProxyCommand sh -c 'nc -z -w 2 %h %p"));
     assert!(conf.contains("Host laptop-lan\n  HostName 192.168.1.20\n"));
     let cfg = std::fs::read_to_string(h.ssh.join("config")).unwrap();
-    assert!(cfg.starts_with("Include claude-sync.conf\nHost work\n"));
+    assert!(cfg.starts_with("Include agent-sync.conf\nHost work\n"));
     // my own record is published, with the lan address, and the key was made once
     let id = std::fs::read_dir(h.state.join("machines"))
         .unwrap()
@@ -100,7 +100,7 @@ fn peers_are_written_into_the_marked_block_conf_and_include_and_removed_again() 
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
-            std::fs::metadata(h.ssh.join("claude-sync.conf"))
+            std::fs::metadata(h.ssh.join("agent-sync.conf"))
                 .unwrap()
                 .permissions()
                 .mode()
@@ -118,7 +118,7 @@ fn peers_are_written_into_the_marked_block_conf_and_include_and_removed_again() 
         true,
     )
     .unwrap();
-    assert!(!std::fs::read_to_string(h.ssh.join("claude-sync.conf"))
+    assert!(!std::fs::read_to_string(h.ssh.join("agent-sync.conf"))
         .unwrap()
         .contains("ProxyCommand"));
     // Windows writes no authorized_keys block
@@ -150,7 +150,7 @@ fn peers_are_written_into_the_marked_block_conf_and_include_and_removed_again() 
         std::fs::read_to_string(h.ssh.join("authorized_keys")).unwrap(),
         "ssh-rsa KEEP mine\n"
     );
-    assert!(!h.ssh.join("claude-sync.conf").exists());
+    assert!(!h.ssh.join("agent-sync.conf").exists());
     assert_eq!(
         std::fs::read_to_string(h.ssh.join("config")).unwrap(),
         "Host work\n  User me\n"
@@ -180,7 +180,7 @@ fn a_hostile_record_is_ignored() {
         true,
     )
     .unwrap();
-    let conf = std::fs::read_to_string(h.ssh.join("claude-sync.conf")).unwrap();
+    let conf = std::fs::read_to_string(h.ssh.join("agent-sync.conf")).unwrap();
     assert!(!conf.contains("evil"));
 }
 
@@ -236,11 +236,9 @@ fn ssh_files_are_backed_up_before_each_rewrite() {
                             // the conf is rewritten (peer gone) and the old one kept
     std::fs::remove_file(h.state.join("machines/peer0001.json")).unwrap();
     run(&h, true).unwrap();
-    assert!(
-        String::from_utf8(backup_of(&h, "claude-sync.conf").unwrap())
-            .unwrap()
-            .contains("Host laptop")
-    );
+    assert!(String::from_utf8(backup_of(&h, "agent-sync.conf").unwrap())
+        .unwrap()
+        .contains("Host laptop"));
 }
 
 #[test]
@@ -254,7 +252,7 @@ fn a_file_that_is_not_utf8_is_never_rewritten_and_is_reported() {
     );
     assert_eq!(std::fs::read(h.ssh.join("authorized_keys")).unwrap(), bad);
     // the other files still went through
-    assert!(h.ssh.join("claude-sync.conf").exists());
+    assert!(h.ssh.join("agent-sync.conf").exists());
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! The shared request pipeline: ETag cache, 401, rate limits per resource, 422 text,
 //! 5xx retry and backoff, request counts, token refresh.
 mod common;
-use claude_sync_github::{with_caller, Client, Error, Tokens};
+use agent_sync_github::{with_caller, Client, Error, Tokens};
 use common::*;
 use serde_json::json;
 use std::sync::{Arc, Mutex};

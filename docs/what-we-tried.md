@@ -38,7 +38,7 @@ Three rules have held from the start:
 | Change | Why |
 | --- | --- |
 | Rebuilt the app from scratch for 2.0 | The first version had grown without a plan. We wrote down every screen and feature first, then checked the new one against that list |
-| Renamed from claude-sync to Agent Sync in 2.1 | It should not be tied to one tool. File names still use the old name ([#291](https://github.com/MehdiMamas/agent-sync/pull/291) finishes that) |
+| Renamed from claude-sync to Agent Sync, first the name in 2.1, then the files and folders in 2.3 ([#291](https://github.com/MehdiMamas/agent-sync/pull/291)) | It should not be tied to one tool |
 | Personal sync saves at most once an hour | Fewer commits and fewer requests. **Sync now** still saves at once |
 | Popups only when you must act | The rest stays in the app |
 | Plugins install over HTTPS | No SSH key needed |

@@ -16,16 +16,16 @@ export function latest(dir, version, repo, notes = "") {
     url: `${base}/${name}`,
     signature: readFileSync(join(dir, `${name}.sig`), "utf8").trim(),
   });
-  const mac = entry(`claude-sync_${version}_darwin_universal.app.tar.gz`);
+  const mac = entry(`agent-sync_${version}_darwin_universal.app.tar.gz`);
   return {
     version,
     notes,
     pub_date: new Date().toISOString(),
     platforms: {
-      "windows-x86_64": entry(`claude-sync_${version}_windows_x86_64-setup.exe`),
+      "windows-x86_64": entry(`agent-sync_${version}_windows_x86_64-setup.exe`),
       "darwin-aarch64": mac,
       "darwin-x86_64": mac,
-      "linux-x86_64": entry(`claude-sync_${version}_linux_x86_64.AppImage`),
+      "linux-x86_64": entry(`agent-sync_${version}_linux_x86_64.AppImage`),
     },
   };
 }

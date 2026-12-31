@@ -27,9 +27,9 @@ impl Handle {
                 reply: Some(r),
             })
             .await
-            .map_err(|_| Error::new("claude-sync is shutting down"))?;
+            .map_err(|_| Error::new("agent-sync is shutting down"))?;
         rx.await
-            .map_err(|_| Error::new("claude-sync is shutting down"))?
+            .map_err(|_| Error::new("agent-sync is shutting down"))?
     }
 
     /// The latest read-only snapshot; the window and tray never touch state themselves.

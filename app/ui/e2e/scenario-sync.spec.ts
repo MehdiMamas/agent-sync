@@ -33,7 +33,7 @@ test("tray menu lists the items of Parity row 56, Quit ends", async ({ page }) =
   const items = page.locator(".tray a");
   await expect(items).toHaveText([
     "Sync now",
-    "Open claude-sync",
+    "Open agent-sync",
     "Notifications (2)",
     "Pause syncing",
     "Turn groups off",

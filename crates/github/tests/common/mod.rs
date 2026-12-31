@@ -1,6 +1,6 @@
 #![allow(dead_code, clippy::new_without_default)]
 //! A GitHub that wiremock plays, driven from plain (blocking) tests.
-use claude_sync_github::{Client, Config, Tokens};
+use agent_sync_github::{Client, Config, Tokens};
 use serde_json::{json, Value};
 use std::time::Duration;
 use wiremock::matchers::{header, method, path};

@@ -1,4 +1,4 @@
-//! Every user action of claude-sync 2 and the actor that runs them, so the CLI and the app
+//! Every user action of agent-sync 2 and the actor that runs them, so the CLI and the app
 //! share one implementation (ADR-010). This crate is added to the v2-Plan file list for that
 //! reason: the Plan names `crates/cli` and `app/src-tauri` as separate shells over the engine,
 //! and both need the same commands, snapshot and background loop.

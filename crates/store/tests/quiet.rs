@@ -1,5 +1,5 @@
 //! Quiet notices: only kinds that ask something of the person stay unread.
-use claude_sync_store::Db;
+use agent_sync_store::Db;
 
 const INFO: &[&str] = &[
     "plugins", "update", "rename", "group", "runner", "settings", "job", "feedback",

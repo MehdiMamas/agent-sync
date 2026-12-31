@@ -11,23 +11,23 @@ impl Error {
     }
 }
 
-impl From<claude_sync_github::Error> for Error {
-    fn from(e: claude_sync_github::Error) -> Self {
+impl From<agent_sync_github::Error> for Error {
+    fn from(e: agent_sync_github::Error) -> Self {
         Error(e.to_string())
     }
 }
-impl From<claude_sync_store::Error> for Error {
-    fn from(e: claude_sync_store::Error) -> Self {
+impl From<agent_sync_store::Error> for Error {
+    fn from(e: agent_sync_store::Error) -> Self {
         Error(e.to_string())
     }
 }
-impl From<claude_sync_engine::traits::IoError> for Error {
-    fn from(e: claude_sync_engine::traits::IoError) -> Self {
+impl From<agent_sync_engine::traits::IoError> for Error {
+    fn from(e: agent_sync_engine::traits::IoError) -> Self {
         Error(e.0)
     }
 }
-impl From<claude_sync_engine::formats::FormatError> for Error {
-    fn from(e: claude_sync_engine::formats::FormatError) -> Self {
+impl From<agent_sync_engine::formats::FormatError> for Error {
+    fn from(e: agent_sync_engine::formats::FormatError) -> Self {
         Error(e.to_string())
     }
 }

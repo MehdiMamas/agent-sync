@@ -18,7 +18,7 @@ const FILES = [
   { path: "Cargo.toml", re: /(^\[workspace\.package\][^[]*?^version = ")([^"]+)(")/m },
   ...["app", "cli", "actions", "engine", "fs", "github", "store"].map((n) => ({
     path: "Cargo.lock",
-    re: new RegExp(`(^name = "claude-sync-${n}"\\r?\\nversion = ")([^"]+)(")`, "m"),
+    re: new RegExp(`(^name = "agent-sync-${n}"\\r?\\nversion = ")([^"]+)(")`, "m"),
   })),
   { path: "app/package.json", re: /(^ {2}"version": ")([^"]+)(")/m },
   { path: "app/ui/package.json", re: /(^ {2}"version": ")([^"]+)(")/m },

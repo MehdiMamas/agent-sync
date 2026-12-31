@@ -9,7 +9,7 @@ test("personal memory: use the offered repo, switch a kind, rename and remove a 
 }) => {
   await page.goto(at("settings-offer", "/personal"));
   await expect(
-    page.getByText("Found your private repo alex-host/claude-sync-personal"),
+    page.getByText("Found your private repo alex-host/agent-sync-personal"),
   ).toBeVisible();
   await page.getByRole("button", { name: "Use it" }).click();
   await expect(page.getByRole("heading", { name: "What syncs" })).toBeVisible();
@@ -216,7 +216,7 @@ test("advanced: packs, ssh and conflicts", async ({ page }) => {
   await page.getByRole("button", { name: "Open copy" }).click();
   await expect
     .poll(() => fake(page).opened())
-    .toEqual(["/home/me/.claude-sync/state/conflicts/skills/notes/SKILL.md"]);
+    .toEqual(["/home/me/.agent-sync/app/state/conflicts/skills/notes/SKILL.md"]);
   await page.getByRole("button", { name: "Delete copy" }).click();
   await expect(page.getByText("No conflicts saved.")).toBeVisible();
 });

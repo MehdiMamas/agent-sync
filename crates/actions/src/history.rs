@@ -4,10 +4,10 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{ContentItem, Event, HistoryItem, RevertFile, RevertPlan};
 use crate::msg;
-use claude_sync_engine::formats::group::{change_notes, CHANGE_NOTES_PATH};
-use claude_sync_engine::paths::{allowed_by, is_planned_path};
-use claude_sync_engine::secrets::scan;
-use claude_sync_engine::traits::Remote;
+use agent_sync_engine::formats::group::{change_notes, CHANGE_NOTES_PATH};
+use agent_sync_engine::paths::{allowed_by, is_planned_path};
+use agent_sync_engine::secrets::scan;
+use agent_sync_engine::traits::Remote;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Pushes = BTreeMap<String, Option<Vec<u8>>>;
@@ -130,7 +130,7 @@ impl Core {
         o: &str,
         n: &str,
         head: &str,
-    ) -> BTreeMap<String, claude_sync_engine::formats::group::ChangeNote> {
+    ) -> BTreeMap<String, agent_sync_engine::formats::group::ChangeNote> {
         let Ok(tree) = self.client.tree(o, n, head, true) else {
             return BTreeMap::new();
         };
@@ -156,7 +156,7 @@ impl Core {
         let mut seen = BTreeSet::new();
         let mut out = vec![];
         // CLAUDE.md is delivered as a copy next to the state, not into the base
-        if claude_sync_fs::apply::copy_path(&self.home, repo, "CLAUDE.md").is_file() {
+        if agent_sync_fs::apply::copy_path(&self.home, repo, "CLAUDE.md").is_file() {
             seen.insert(("claudeMd", "CLAUDE.md".to_string()));
             out.push(ContentItem {
                 kind: "claudeMd".into(),

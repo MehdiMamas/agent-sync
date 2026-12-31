@@ -1,7 +1,7 @@
 //! One test per row of v2-Endpoints (rowNN = the row's order on the frame), plus the error
 //! answers the frame lists for it: 304, 401, 403 rate limit, 422, 5xx are in `pipeline.rs`.
 mod common;
-use claude_sync_github::{api, device, Error};
+use agent_sync_github::{api, device, Error};
 use common::*;
 use serde_json::json;
 use wiremock::matchers::{
@@ -219,13 +219,13 @@ fn row07_create_repo_private_with_first_commit() {
         Mock::given(method("POST"))
             .and(path("/user/repos"))
             .and(body_partial_json(
-                json!({"name": "claude-sync-data", "private": true, "auto_init": true}),
+                json!({"name": "agent-sync-data", "private": true, "auto_init": true}),
             ))
-            .respond_with(ResponseTemplate::new(201).set_body_json(repo_json("claude-sync-data")))
+            .respond_with(ResponseTemplate::new(201).set_body_json(repo_json("agent-sync-data")))
             .expect(1),
     );
-    let r = s.client().create_repo("claude-sync-data", "d").unwrap();
-    assert_eq!(r.full_name, "o/claude-sync-data");
+    let r = s.client().create_repo("agent-sync-data", "d").unwrap();
+    assert_eq!(r.full_name, "o/agent-sync-data");
 }
 
 #[test]
@@ -533,7 +533,7 @@ fn row17_latest_json() {
             .expect(1),
     );
     // No token is needed or sent.
-    let c = claude_sync_github::Client::new(s.config()).unwrap();
+    let c = agent_sync_github::Client::new(s.config()).unwrap();
     let l = c.latest().unwrap();
     assert_eq!(
         (
@@ -597,7 +597,7 @@ fn row18_release_page_is_a_link_for_the_browser() {
         s.client().release_page_url(),
         format!("{}/releases/latest", s.uri())
     );
-    assert!(claude_sync_github::Config::github()
+    assert!(agent_sync_github::Config::github()
         .releases
         .ends_with("/MehdiMamas/agent-sync/releases"));
     assert!(s.requests().is_empty());
@@ -661,7 +661,7 @@ fn row20_health() {
             )
             .expect(1),
     );
-    let h = claude_sync_github::Client::new(s.config())
+    let h = agent_sync_github::Client::new(s.config())
         .unwrap()
         .health()
         .unwrap();
@@ -751,7 +751,7 @@ fn row25_topics() {
         "GET",
         "/repos/o/r/topics",
         200,
-        json!({"names": ["claude-sync-group"]}),
+        json!({"names": ["agent-sync-group"]}),
     );
     assert_eq!(s.client().topics("o", "r").unwrap(), [api::TOPIC]);
 }

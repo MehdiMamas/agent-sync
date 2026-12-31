@@ -52,7 +52,7 @@ pub fn script(
         return Ok((
             "cmd",
             format!(
-                "@echo off\r\ncd /d \"{}\"\r\ncall \"{}\" \"{}\"\r\necho done> \"{}\"\r\necho.\r\necho Claude Code closed. claude-sync now checks the pack; you can close this window.\r\ntimeout /t 5 >nul\r\n",
+                "@echo off\r\ncd /d \"{}\"\r\ncall \"{}\" \"{}\"\r\necho done> \"{}\"\r\necho.\r\necho Claude Code closed. agent-sync now checks the pack; you can close this window.\r\ntimeout /t 5 >nul\r\n",
                 folder.display(),
                 claude.display(),
                 message,
@@ -63,7 +63,7 @@ pub fn script(
     Ok((
         if os == "macos" { "command" } else { "sh" },
         format!(
-            "#!/bin/sh\ncd {} || exit 1\n{} {}\ntouch {}\necho\necho 'Claude Code closed. claude-sync now checks the pack; you can close this window.'\nsleep 3\n",
+            "#!/bin/sh\ncd {} || exit 1\n{} {}\ntouch {}\necho\necho 'Claude Code closed. agent-sync now checks the pack; you can close this window.'\nsleep 3\n",
             sh_quote(&folder.to_string_lossy()),
             sh_quote(&claude.to_string_lossy()),
             sh_quote(message),
@@ -98,7 +98,7 @@ pub fn openers(
                 "cmd.exe",
                 "/c",
                 "start",
-                "claude-sync setup",
+                "agent-sync setup",
                 "cmd.exe",
                 "/c",
                 &s,
@@ -179,14 +179,14 @@ pub fn start(
         return Ok(manual());
     };
     let file: PathBuf = dir.join(format!("{stem}.{ext}"));
-    claude_sync_fs::atomic::write_atomic(&file, body.as_bytes())?;
+    agent_sync_fs::atomic::write_atomic(&file, body.as_bytes())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))?;
     }
     for cmd in openers(os, &file, folder, &on_path) {
-        let mut c = claude_sync_fs::command(&cmd[0]);
+        let mut c = agent_sync_fs::command(&cmd[0]);
         c.args(&cmd[1..])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

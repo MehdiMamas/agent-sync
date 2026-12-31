@@ -1,15 +1,15 @@
 [package]
-name = "claude-sync-github"
+name = "agent-sync-github"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
 [lib]
-name = "claude_sync_github"
+name = "agent_sync_github"
 
 [dependencies]
-claude-sync-engine = { path = "../engine" }
+agent-sync-engine = { path = "../engine" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

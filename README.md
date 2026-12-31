@@ -54,7 +54,7 @@ Not there yet: your personal skills, agents and commands don't sync between your
 
 ## Install
 
-Get the latest version from the [Releases page](https://github.com/MehdiMamas/agent-sync/releases/latest). The files are still called `claude-sync`, the app's old name.
+Get the latest version from the [Releases page](https://github.com/MehdiMamas/agent-sync/releases/latest).
 
 | System | File | Good to know |
 | --- | --- | --- |

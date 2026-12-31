@@ -1,5 +1,5 @@
-//! The log file, as v1 wrote it: `<state>/logs/claude-sync.YYYY-MM-DD.log`, one file per UTC
-//! day, 7 kept, every event redacted before it reaches the file. Level: env `CLAUDE_SYNC_LOG`
+//! The log file, as v1 wrote it: `<state>/logs/agent-sync.YYYY-MM-DD.log`, one file per UTC
+//! day, 7 kept, every event redacted before it reaches the file. Level: env `AGENT_SYNC_LOG`
 //! (`error` .. `trace`), default `info`.
 use crate::redact::redact;
 use std::io::{self, Write};
@@ -9,16 +9,15 @@ use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt::MakeWriter;
 
-pub const LOG_PREFIX: &str = "claude-sync";
+pub const LOG_PREFIX: &str = "agent-sync";
 pub const LOG_SUFFIX: &str = "log";
 pub const KEEP_FILES: usize = 7;
 
 /// Install the global subscriber writing under `<state>/logs`. Keep the guard alive: dropping
 /// it flushes the log. `None` when it could not start (a second start, an unwritable folder).
 pub fn init(state: &Path) -> Option<Box<dyn std::any::Any + Send>> {
-    let level = std::env::var("CLAUDE_SYNC_LOG")
-        .ok()
-        .and_then(|v| v.trim().parse::<LevelFilter>().ok())
+    let level = crate::compat::env_var("AGENT_SYNC_LOG", "CLAUDE_SYNC_LOG")
+        .and_then(|v| v.to_string_lossy().trim().parse::<LevelFilter>().ok())
         .unwrap_or(LevelFilter::INFO);
     let (subscriber, guard) = build(&state.join("logs"), level)?;
     tracing::subscriber::set_global_default(subscriber).ok()?;
@@ -109,7 +108,7 @@ mod tests {
         assert_eq!(files.len(), 1);
         let name = files[0].file_name().to_string_lossy().into_owned();
         assert!(
-            name.starts_with("claude-sync.") && name.ends_with(".log"),
+            name.starts_with("agent-sync.") && name.ends_with(".log"),
             "{name}"
         );
         let text = std::fs::read_to_string(files[0].path()).unwrap();
@@ -125,7 +124,7 @@ mod tests {
         let dir = tmp.path().join("logs");
         std::fs::create_dir_all(&dir).unwrap();
         for d in 1..=9 {
-            std::fs::write(dir.join(format!("claude-sync.2026-01-0{d}.log")), "x\n").unwrap();
+            std::fs::write(dir.join(format!("agent-sync.2026-01-0{d}.log")), "x\n").unwrap();
             // the appender drops the oldest by creation time: keep them apart
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
@@ -135,6 +134,6 @@ mod tests {
         // the appender prunes when it opens a new file: the oldest are gone
         let n = std::fs::read_dir(&dir).unwrap().count();
         assert!(n <= KEEP_FILES, "{n} files");
-        assert!(!dir.join("claude-sync.2026-01-01.log").exists());
+        assert!(!dir.join("agent-sync.2026-01-01.log").exists());
     }
 }

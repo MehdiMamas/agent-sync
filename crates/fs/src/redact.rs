@@ -1,6 +1,6 @@
 //! Logs never hold a token or a key: known credential shapes become `***`.
 //! v2-Parity rows covered: 30 (log hygiene).
-use claude_sync_engine::secrets::{scan, ALLOW_MARKER};
+use agent_sync_engine::secrets::{scan, ALLOW_MARKER};
 
 /// `text` with every line that looks like a secret replaced by `[redacted]`, and every
 /// `Authorization`/`token` value masked.

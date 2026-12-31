@@ -10,16 +10,16 @@
 //!
 //! v2-Parity rows covered: 25, 37, 43.
 use crate::atomic::{blocked, read_file, write_atomic};
-use claude_sync_engine::claude_md;
-use claude_sync_engine::paths::{is_memory_key, is_personal_path, is_planned_path, is_skipped_key};
-use claude_sync_engine::plan::FileSet;
-use claude_sync_engine::settings::machine_specific;
-use claude_sync_engine::traits::{Disk, IoError, IoResult};
+use agent_sync_engine::claude_md;
+use agent_sync_engine::paths::{is_memory_key, is_personal_path, is_planned_path, is_skipped_key};
+use agent_sync_engine::plan::FileSet;
+use agent_sync_engine::settings::machine_specific;
+use agent_sync_engine::traits::{Disk, IoError, IoResult};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// The folders claude-sync works in.
+/// The folders agent-sync works in.
 #[derive(Debug, Clone)]
 pub struct Home {
     pub home: PathBuf,
@@ -33,11 +33,15 @@ impl Home {
         Self::with(home, None, None)
     }
 
-    /// `under`, then v1's overrides: `CLAUDE_HOME` for `.claude`, `CLAUDE_SYNC_HOME` for the
+    /// `under`, then v1's overrides: `CLAUDE_HOME` for `.claude`, `AGENT_SYNC_HOME` for the
     /// state folder (empty counts as unset).
     pub fn from_env(home: &Path) -> Self {
-        let var = |k| std::env::var_os(k).filter(|v| !v.is_empty());
-        Self::with(home, var("CLAUDE_HOME"), var("CLAUDE_SYNC_HOME"))
+        let claude = std::env::var_os("CLAUDE_HOME").filter(|v| !v.is_empty());
+        Self::with(
+            home,
+            claude,
+            crate::compat::env_var("AGENT_SYNC_HOME", "CLAUDE_SYNC_HOME"),
+        )
     }
 
     pub fn with(
@@ -57,15 +61,10 @@ impl Home {
     }
 }
 
-/// `~/.claude-sync`, or `~/.claude-sync/app` when `~/.claude-sync/.git` exists (a v0 clone
-/// that could not be moved), as v1's `paths.rs`.
+/// `~/.agent-sync/app`. `~/.agent-sync` itself belongs to the agent-sync-data script runner,
+/// so nothing else is written, moved or deleted there.
 pub fn default_state(home: &Path) -> PathBuf {
-    let dir = home.join(".claude-sync");
-    if dir.join(".git").exists() {
-        dir.join("app")
-    } else {
-        dir
-    }
+    home.join(".agent-sync").join("app")
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +106,7 @@ pub fn encode_folder(path: &str) -> String {
 /// Skipped when walking for new files in a marketplace.
 fn walk_skip(name: &str) -> bool {
     matches!(name, "node_modules" | ".git" | ".env" | "COMMIT")
+        || name.contains(".agent-sync-tmp-")
         || name.contains(".claude-sync-tmp-")
 }
 
@@ -441,22 +441,13 @@ mod home_tests {
         let home = tempfile::tempdir().unwrap();
         let h = Home::under(home.path());
         assert_eq!(h.claude, home.path().join(".claude"));
-        assert_eq!(h.state, home.path().join(".claude-sync"));
-    }
-
-    #[test]
-    fn v0_clone_moves_state_to_app() {
-        let home = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(home.path().join(".claude-sync/.git")).unwrap();
-        let h = Home::under(home.path());
-        assert_eq!(h.state, home.path().join(".claude-sync").join("app"));
+        assert_eq!(h.state, home.path().join(".agent-sync").join("app"));
         assert_eq!(h.lock_file(), h.state.join("sync.lock"));
     }
 
     #[test]
     fn overrides_win() {
         let home = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(home.path().join(".claude-sync/.git")).unwrap();
         let h = Home::with(home.path(), Some("/c".into()), Some("/s".into()));
         assert_eq!(h.claude, PathBuf::from("/c"));
         assert_eq!(h.state, PathBuf::from("/s"));

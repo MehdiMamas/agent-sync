@@ -1,11 +1,11 @@
 //! Fixtures shaped like real v1 group and personal repos (sample data only) read and written
 //! back byte for byte, unknown keys kept, one edit changes one value.
-use claude_sync_engine::formats::group::{self, GroupFile};
-use claude_sync_engine::formats::pack::PackManifest;
-use claude_sync_engine::formats::personal::{Choices, DevicesFile, PersonalFile};
-use claude_sync_engine::formats::schedules::{self, validate};
-use claude_sync_engine::formats::text::*;
-use claude_sync_engine::formats::{Doc, FormatError};
+use agent_sync_engine::formats::group::{self, GroupFile};
+use agent_sync_engine::formats::pack::PackManifest;
+use agent_sync_engine::formats::personal::{Choices, DevicesFile, PersonalFile};
+use agent_sync_engine::formats::schedules::{self, validate};
+use agent_sync_engine::formats::text::*;
+use agent_sync_engine::formats::{Doc, FormatError};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -46,13 +46,13 @@ fn round_trip(path: &Path, raw: &[u8]) -> Option<Vec<u8>> {
     let name = path.file_name()?.to_str()?;
     let in_dir = |d: &str| path.components().any(|c| c.as_os_str() == d);
     Some(match name {
-        "claude-sync.json" => GroupFile::open(raw).unwrap().to_bytes().unwrap(),
+        "agent-sync.json" => GroupFile::open(raw).unwrap().to_bytes().unwrap(),
         "settings.shared.json" => group::open_settings(raw).unwrap().to_bytes().unwrap(),
         "schedules.json" | "before-now.json" => {
             Doc::<Value>::parse(raw).unwrap().to_bytes().unwrap()
         }
         "pack.json" => PackManifest::open(raw).unwrap().to_bytes().unwrap(),
-        "claude-sync-personal.json" => PersonalFile::open(raw).unwrap().to_bytes().unwrap(),
+        "agent-sync-personal.json" => PersonalFile::open(raw).unwrap().to_bytes().unwrap(),
         "devices.json" => Doc::<DevicesFile>::parse(raw).unwrap().to_bytes().unwrap(),
         "choices.json" => Doc::<Choices>::parse(raw).unwrap().to_bytes().unwrap(),
         "CLAUDE.md" if in_dir("machine") => render_claude_md(raw, &block_lines(raw)),
@@ -81,12 +81,12 @@ fn every_fixture_reads_and_writes_back_identical_bytes() {
 #[test]
 fn v1_style_files_are_what_a_fresh_write_produces() {
     // What v1 writes (two spaces, LF, final newline) is what Doc::new writes.
-    let g = GroupFile::open(&fix("group/claude-sync.json"))
+    let g = GroupFile::open(&fix("group/agent-sync.json"))
         .unwrap()
         .value;
     assert_eq!(
         Doc::new(g).to_bytes().unwrap(),
-        fix("group/claude-sync.json")
+        fix("group/agent-sync.json")
     );
     for rel in [
         "personal/devices.json",
@@ -100,7 +100,7 @@ fn v1_style_files_are_what_a_fresh_write_produces() {
         };
         assert_eq!(out.unwrap(), raw, "{rel}");
     }
-    let p = PersonalFile::open(&fix("personal/claude-sync-personal.json")).unwrap();
+    let p = PersonalFile::open(&fix("personal/agent-sync-personal.json")).unwrap();
     assert_eq!(
         Doc::new(PersonalFile::new()).to_bytes().unwrap(),
         p.to_bytes().unwrap()
@@ -136,7 +136,7 @@ fn lines_changed(old: &[u8], new: &[u8], n: usize) {
 #[test]
 fn one_edit_changes_one_value_and_keeps_unknown_keys() {
     // group file
-    let raw = fix("group/unknown/claude-sync.json");
+    let raw = fix("group/unknown/agent-sync.json");
     let mut d = GroupFile::open(&raw).unwrap();
     d.value.auto_accept_claude_md = false;
     let out = d.to_bytes().unwrap();
@@ -174,7 +174,7 @@ fn one_edit_changes_one_value_and_keeps_unknown_keys() {
     assert!(String::from_utf8(out)
         .unwrap()
         .contains("\"color\": \"blue\""));
-    let raw = fix("personal/unknown/claude-sync-personal.json");
+    let raw = fix("personal/unknown/agent-sync-personal.json");
     let mut d = PersonalFile::open(&raw).unwrap();
     d.value.new_devices_join = true;
     lines_changed(&raw, &d.to_bytes().unwrap(), 1);
@@ -212,7 +212,7 @@ fn one_edit_changes_one_value_and_keeps_unknown_keys() {
 
 #[test]
 fn a_rewrite_keeps_crlf_tabs_and_compact_layout() {
-    let raw = fix("group/crlf/claude-sync.json");
+    let raw = fix("group/crlf/agent-sync.json");
     let mut d = GroupFile::open(&raw).unwrap();
     d.value.name = "Renamed".into();
     let out = d.to_bytes().unwrap();
@@ -227,7 +227,7 @@ fn a_rewrite_keeps_crlf_tabs_and_compact_layout() {
     lines_changed(&raw, &out, 1);
     assert!(out.starts_with(b"{\n\t\"model\"") && !out.ends_with(b"\n"));
 
-    let raw = fix("group/compact/claude-sync.json");
+    let raw = fix("group/compact/agent-sync.json");
     let mut d = GroupFile::open(&raw).unwrap();
     d.value.name = "Renamed".into();
     let out = String::from_utf8(d.to_bytes().unwrap()).unwrap();

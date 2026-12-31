@@ -1,11 +1,11 @@
-//! The command tree: one clap definition compiled into `claude-sync-cli` and, in step 7, into
+//! The command tree: one clap definition compiled into `agent-sync-cli` and, in step 7, into
 //! the app binary (ADR-010). Wrong usage is clap's exit code 2.
 use clap::{Parser, Subcommand};
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "claude-sync-cli",
-    about = "Agent Sync (claude-sync-cli) without a desktop: sign in, join a group, sync, run as a service",
+    name = "agent-sync-cli",
+    about = "Agent Sync (agent-sync-cli) without a desktop: sign in, join a group, sync, run as a service",
     disable_version_flag = true,
     disable_help_subcommand = true,
     arg_required_else_help = true,

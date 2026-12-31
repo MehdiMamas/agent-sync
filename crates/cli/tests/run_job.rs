@@ -1,8 +1,8 @@
 //! `run-job` takes v1's `<owner/repo> <id>` (tasks v1 registered keep working) and `<id>`.
+use agent_sync_cli::{run_status, Cli, Cmd, Ctx};
+use agent_sync_engine::traits::Store;
+use agent_sync_store::Db;
 use clap::Parser;
-use claude_sync_cli::{run_status, Cli, Cmd, Ctx};
-use claude_sync_engine::traits::Store;
-use claude_sync_store::Db;
 use std::path::Path;
 
 fn go(home: &Path, args: &[&str]) -> u8 {
@@ -10,16 +10,16 @@ fn go(home: &Path, args: &[&str]) -> u8 {
         home: Some(home.to_path_buf()),
         ..Ctx::cli()
     };
-    let mut v = vec!["claude-sync-cli".to_string()];
+    let mut v = vec!["agent-sync-cli".to_string()];
     v.extend(args.iter().map(|s| s.to_string()));
     run_status(v, &ctx)
 }
 
 /// Groups `repos`, each with the job `id` in its copy of schedules.json.
 fn seed(home: &Path, repos: &[&str], id: &str) {
-    let state = home.join(".claude-sync");
+    let state = home.join(".agent-sync/app");
     std::fs::create_dir_all(&state).unwrap();
-    let db = Db::open(&state.join("claude-sync.db")).unwrap();
+    let db = Db::open(&state.join("agent-sync.db")).unwrap();
     let doc = serde_json::json!({"jobs": [{"id": id, "cron": "17 10 * * 1", "prompt": "hi"}]});
     for r in repos {
         db.add_group(r, false).unwrap();
@@ -35,7 +35,7 @@ fn v1_argv_parses() {
     )
     .unwrap();
     for line in text.lines() {
-        let mut v = vec!["claude-sync"];
+        let mut v = vec!["agent-sync"];
         v.extend(line.split(' '));
         let cli = Cli::try_parse_from(v).unwrap();
         let Cmd::RunJob { args, now } = cli.cmd else {

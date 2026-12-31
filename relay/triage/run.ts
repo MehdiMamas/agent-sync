@@ -326,7 +326,7 @@ export async function runToken(
 async function main(argv: string[]): Promise<number> {
   const args = argv;
   const log = (line: string): void => console.log(line);
-  const repo = process.env.GITHUB_REPOSITORY ?? "MehdiMamas/claude-sync";
+  const repo = process.env.GITHUB_REPOSITORY ?? "MehdiMamas/agent-sync";
   const given = flag(args, "out");
   const out = resolve(given ?? mkdtempSync(join(tmpdir(), "claude-sync-triage-")));
   mkdirSync(out, { recursive: true });

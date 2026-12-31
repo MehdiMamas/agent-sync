@@ -2,7 +2,7 @@
 //! the order, the notifications item and the groups toggle are tested without a window system.
 //! The rest of the file only draws those items and sends the commands they stand for.
 use crate::window;
-use claude_sync_actions::{Command, GroupStatus, Handle, Snapshot};
+use agent_sync_actions::{Command, GroupStatus, Handle, Snapshot};
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -260,7 +260,7 @@ pub fn apply(app: &AppHandle, s: &Snapshot, now: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use claude_sync_actions::{GroupView, SignInState};
+    use agent_sync_actions::{GroupView, SignInState};
 
     fn group(repo: &str, off: bool) -> GroupView {
         GroupView {

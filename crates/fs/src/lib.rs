@@ -1,4 +1,4 @@
-//! The machine side of claude-sync 2: the real filesystem behind the engine's `Disk`, the
+//! The machine side of agent-sync 2: the real filesystem behind the engine's `Disk`, the
 //! executor with its journal, applying to `~/.claude`, the file watcher, the OS task writers
 //! and the sync pass. Everything takes an injectable home folder.
 #![cfg_attr(
@@ -8,6 +8,7 @@
 
 pub mod apply;
 pub mod atomic;
+pub mod compat;
 pub mod disk;
 pub mod exec;
 pub mod logging;

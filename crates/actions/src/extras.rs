@@ -4,8 +4,8 @@
 use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{Event, ExplainTask};
-use claude_sync_engine::traits::Store;
-use claude_sync_fs::ssh;
+use agent_sync_engine::traits::Store;
+use agent_sync_fs::ssh;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::process::Stdio;
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub const MISSING: &str =
     "Claude Code isn't installed or signed in. Install it and run `claude` once to sign in.";
-const SYSTEM: &str = "You help a user of claude-sync, an app that shares Claude Code settings in groups. Explain plainly in a few short bullets what changed and what the user should decide. Do not repeat the text back. No preamble. Answer from the text below only; do not use tools.";
+const SYSTEM: &str = "You help a user of agent-sync, an app that shares Claude Code settings in groups. Explain plainly in a few short bullets what changed and what the user should decide. Do not repeat the text back. No preamble. Answer from the text below only; do not use tools.";
 const MAX_INPUT: usize = 24 * 1024;
 const IDLE_AFTER: u64 = 120;
 const HEARTBEAT: i64 = 300;
@@ -130,7 +130,7 @@ impl Core {
                 _ => "There is nothing to explain yet.",
             }));
         }
-        if let Some(p) = claude_sync_engine::secrets::first_hit(text) {
+        if let Some(p) = agent_sync_engine::secrets::first_hit(text) {
             return Err(Error::new(format!("This text looks like it contains a secret ({p}), so it was not sent to Claude. Remove the secret first.")));
         }
         let intro = match task {
@@ -239,7 +239,7 @@ impl Core {
 
 /// `claude -p` with the prompt on stdin, no tools, one turn; `None` after 120 s.
 fn run_claude(claude: &std::path::Path, prompt: &str) -> Option<String> {
-    let mut c = claude_sync_fs::command(claude);
+    let mut c = agent_sync_fs::command(claude);
     c.args([
         "-p",
         "--output-format",

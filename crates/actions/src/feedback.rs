@@ -4,9 +4,9 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{Event, FeedbackInput};
 use crate::msg;
+use agent_sync_fs::redact::redact;
+use agent_sync_github::Error as GhError;
 use base64::Engine as _;
-use claude_sync_fs::redact::redact;
-use claude_sync_github::Error as GhError;
 use serde_json::{json, Value};
 
 const MAX_SHOT: usize = 3 * 1024 * 1024;
@@ -21,7 +21,7 @@ enum Sent {
     Refused(String),
 }
 
-fn send(c: &claude_sync_github::Client, payload: &Value) -> Sent {
+fn send(c: &agent_sync_github::Client, payload: &Value) -> Sent {
     match c.feedback(payload) {
         Ok(r) => Sent::Filed(r.number, r.url),
         Err(GhError::NotSignedIn) => Sent::Refused(msg::FEEDBACK_SIGN_IN.into()),
@@ -48,7 +48,7 @@ fn logs(text: &str) -> String {
 }
 
 impl Core {
-    /// `<state>/logs/claude-sync.<date>.log`, the newest by name (v1's place and names).
+    /// `<state>/logs/agent-sync.<date>.log`, the newest by name (v1's place and names).
     pub(crate) fn recent_logs(&self) -> Result<Event> {
         let dir = self.home.state.join("logs");
         let newest = std::fs::read_dir(&dir)
@@ -57,7 +57,7 @@ impl Core {
             .flatten()
             .filter(|e| {
                 let n = e.file_name().to_string_lossy().into_owned();
-                n.starts_with("claude-sync.") && n.ends_with(".log")
+                n.starts_with("agent-sync.") && n.ends_with(".log")
             })
             .max_by_key(|e| e.file_name());
         let text = match newest {
@@ -69,7 +69,7 @@ impl Core {
 
     pub(crate) fn notes(
         &mut self,
-        f: impl FnOnce(&claude_sync_store::Db) -> claude_sync_store::Result<()>,
+        f: impl FnOnce(&agent_sync_store::Db) -> agent_sync_store::Result<()>,
     ) -> Result<Event> {
         f(&self.db)?;
         self.show();

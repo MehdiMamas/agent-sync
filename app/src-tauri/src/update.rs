@@ -3,7 +3,7 @@
 //! `tauri-plugin-updater` checks its minisign signature (the pubkey in `tauri.conf.json`); a bad
 //! signature is thrown away. A verified bundle installs when the app is idle, on "Restart to
 //! update" or on Quit. The engine only records the state (`Command::SetUpdate`).
-use claude_sync_actions::{Command, Event, Handle};
+use agent_sync_actions::{Command, Event, Handle};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};

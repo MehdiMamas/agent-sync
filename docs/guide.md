@@ -26,7 +26,7 @@ Turn on **Personal memory** in **Settings → Personal**. The app makes a privat
 - **Timing:** your edits are saved to the repo at most once an hour, and changes from your other computers arrive at every check. **Sync now** and quitting the app save at once.
 - **Same file changed on two computers:** the version in the repo is used and yours is saved next to it. Memory index files (`MEMORY.md`) are merged line by line.
 - **Turning it off turns it off on all your computers.** Your files and the repo stay as they are.
-- **Backups:** before the app changes one of your own files for the first time, it saves a copy in `~/.claude-sync/backups/`.
+- **Backups:** before the app changes one of your own files for the first time, it saves a copy in `~/.agent-sync/app/backups/`.
 
 ## Groups with friends
 
@@ -76,20 +76,20 @@ A group repo can hold a `schedules.json` that asks Claude Code to run a prompt o
 
 ## Servers and WSL
 
-The headless `claude-sync-cli` needs no display. Install it with no sudo:
+The headless `agent-sync-cli` needs no display. Install it with no sudo:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/MehdiMamas/agent-sync/main/scripts/install-cli.sh | bash
-claude-sync-cli login            # shows a code to enter at github.com/login/device
-claude-sync-cli join <owner/repo>
-claude-sync-cli service install  # keeps it syncing (systemd user unit, or cron)
+agent-sync-cli login            # shows a code to enter at github.com/login/device
+agent-sync-cli join <owner/repo>
+agent-sync-cli service install  # keeps it syncing (systemd user unit, or cron)
 ```
 
-Before the first join it backs up your `CLAUDE.md` to `~/.claude-sync/backup/` and removes group text you had pasted into it. `claude-sync-cli update` installs newer releases. Run `claude-sync-cli` with no arguments for every command.
+Before the first join it backs up your `CLAUDE.md` to `~/.agent-sync/app/backup/` and removes group text you had pasted into it. `agent-sync-cli update` installs newer releases. Run `agent-sync-cli` with no arguments for every command.
 
 ## SSH between your own computers
 
-Turn on SSH between your own computers with `claude-sync-cli ssh enable` (or `claude-sync ssh enable`, the same in the app). Each of your computers then publishes its public key and name through your personal repo, and the others add them: the key goes into a marked block of `~/.ssh/authorized_keys` (only from Tailscale addresses, no agent or X11 forwarding) and the name into `~/.ssh/claude-sync.conf`, which `~/.ssh/config` includes on its first line. After the next sync you can type `ssh mac` or `ssh pc`; change this computer's name with `ssh alias <name>`. It needs Tailscale (or a reachable host name) and the SSH server turned on (macOS: Remote Login). The choice is for all your computers; `ssh disable` removes everything it wrote. Personal memory sync must be on, since the records travel through it. Windows gets the names but its `authorized_keys` is not changed.
+Turn on SSH between your own computers with `agent-sync-cli ssh enable` (or `agent-sync ssh enable`, the same in the app). Each of your computers then publishes its public key and name through your personal repo, and the others add them: the key goes into a marked block of `~/.ssh/authorized_keys` (only from Tailscale addresses, no agent or X11 forwarding) and the name into `~/.ssh/agent-sync.conf`, which `~/.ssh/config` includes on its first line. After the next sync you can type `ssh mac` or `ssh pc`; change this computer's name with `ssh alias <name>`. It needs Tailscale (or a reachable host name) and the SSH server turned on (macOS: Remote Login). The choice is for all your computers; `ssh disable` removes everything it wrote. Personal memory sync must be on, since the records travel through it. Windows gets the names but its `authorized_keys` is not changed.
 
 ## Notifications
 

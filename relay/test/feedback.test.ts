@@ -5,14 +5,14 @@ import { resetAuthCache } from "../lib/auth.ts";
 import { FEEDBACK_LIMIT, FEEDBACK_WINDOW_MS, resetRateLimits } from "../lib/ratelimit.ts";
 import { type Call, type FetchMock, mockFetch, mockUser, RELAY_TOKEN, req, setEnv, USER_TOKEN } from "./helpers.ts";
 
-const REPO = "/repos/MehdiMamas/claude-sync";
+const REPO = "/repos/MehdiMamas/agent-sync";
 // The private attachments repo, set through FEEDBACK_ATTACHMENTS_REPO.
 const ATT = "/repos/owner/attachments-repo";
 const MILESTONES = `${REPO}/milestones?state=open&per_page=100`;
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("fake png body")]);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("fake jpeg body")]);
 const NOW = Date.parse("2026-10-13T15:00:00Z");
-const ISSUE_URL = "https://github.com/MehdiMamas/claude-sync/issues/42";
+const ISSUE_URL = "https://github.com/MehdiMamas/agent-sync/issues/42";
 
 interface Issue {
   title: string;
@@ -70,7 +70,7 @@ function issueCall(): Call & { body: Issue } {
 }
 
 function patchCalls(): Array<Call & { body: Patch }> {
-  return fm.calls.filter((c) => c.method === "PATCH" && /\/repos\/MehdiMamas\/claude-sync\/issues\/\d+$/.test(c.url)) as Array<
+  return fm.calls.filter((c) => c.method === "PATCH" && /\/repos\/MehdiMamas\/agent-sync\/issues\/\d+$/.test(c.url)) as Array<
     Call & { body: Patch }
   >;
 }
@@ -179,7 +179,7 @@ describe("POST /api/feedback", () => {
     assert.equal(files.get("issues/42/logs.txt")?.toString("utf8"), valid().logs);
     for (const c of attachmentCalls()) assert.equal(c.headers.authorization, `Bearer ${RELAY_TOKEN}`);
     const commit = fm.calls.find((c) => c.method === "POST" && c.url.endsWith(`${ATT}/git/commits`));
-    assert.deepEqual(commit?.body, { message: "feedback: MehdiMamas/claude-sync#42", tree: "tree1", parents: ["head1"] });
+    assert.deepEqual(commit?.body, { message: "feedback: MehdiMamas/agent-sync#42", tree: "tree1", parents: ["head1"] });
     const tree = fm.calls.find((c) => c.method === "POST" && c.url.endsWith(`${ATT}/git/trees`));
     assert.equal((tree?.body as { base_tree: string }).base_tree, "tree0");
     const refUpdate = fm.calls.find((c) => c.method === "PATCH" && c.url.endsWith(`${ATT}/git/refs/heads/main`));
@@ -200,7 +200,7 @@ describe("POST /api/feedback", () => {
     assert.equal((await feedback(post(valid()))).status, 201);
     const report = JSON.parse(committed().get("issues/42/report.json")?.toString("utf8") ?? "{}");
     assert.deepEqual(report, {
-      repo: "MehdiMamas/claude-sync",
+      repo: "MehdiMamas/agent-sync",
       number: 42,
       url: ISSUE_URL,
       login: "friend-one",
@@ -237,7 +237,7 @@ describe("POST /api/feedback", () => {
     assert.equal(res.status, 403);
     assert.deepEqual(await res.json(), {
       error:
-        "GitHub did not let your account open an issue on MehdiMamas/claude-sync: your account is blocked from the repository, or your sign-in lacks the repo scope (GitHub said: Resource not accessible by integration).",
+        "GitHub did not let your account open an issue on MehdiMamas/agent-sync: your account is blocked from the repository, or your sign-in lacks the repo scope (GitHub said: Resource not accessible by integration).",
     });
     assertOnlyTheCallerTried();
     assert.ok(logs.some((l) => l.includes("refused the issue from alice with 403")), logs.join("\n"));
@@ -257,7 +257,7 @@ describe("POST /api/feedback", () => {
       const res = await feedback(post(valid()));
       assert.equal(res.status, status, `GitHub ${github}`);
       const { error } = (await res.json()) as { error: string };
-      assert.equal(error, `GitHub did not let your account open an issue on MehdiMamas/claude-sync: ${reason} (GitHub said: Nope).`);
+      assert.equal(error, `GitHub did not let your account open an issue on MehdiMamas/agent-sync: ${reason} (GitHub said: Nope).`);
       assertOnlyTheCallerTried();
     }
   });

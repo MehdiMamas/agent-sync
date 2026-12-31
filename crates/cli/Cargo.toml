@@ -1,24 +1,24 @@
 [package]
-name = "claude-sync-cli"
-description = "claude-sync command line: the same command tree as the app, for machines without a desktop"
+name = "agent-sync-cli"
+description = "agent-sync command line: the same command tree as the app, for machines without a desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
 [lib]
-name = "claude_sync_cli"
+name = "agent_sync_cli"
 
 [[bin]]
-name = "claude-sync-cli"
+name = "agent-sync-cli"
 path = "src/main.rs"
 
 [dependencies]
-claude-sync-actions = { path = "../actions" }
-claude-sync-engine = { path = "../engine" }
-claude-sync-fs = { path = "../fs" }
-claude-sync-github = { path = "../github", default-features = false }
-claude-sync-store = { path = "../store" }
+agent-sync-actions = { path = "../actions" }
+agent-sync-engine = { path = "../engine" }
+agent-sync-fs = { path = "../fs" }
+agent-sync-github = { path = "../github", default-features = false }
+agent-sync-store = { path = "../store" }
 serde_json.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["signal", "rt", "time"] }

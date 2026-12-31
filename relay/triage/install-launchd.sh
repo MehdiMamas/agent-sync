@@ -1,7 +1,7 @@
 #!/bin/sh
 # Writes ~/Library/LaunchAgents/com.claude-sync.triage.plist from the template. It loads the
 # agent only with --load. The three TRIAGE_APP_* values come from the environment.
-#   TRIAGE_APP_ID=... TRIAGE_APP_INSTALLATION_ID=... TRIAGE_APP_KEY_FILE=~/.config/claude-sync/triage-app.pem \
+#   TRIAGE_APP_ID=... TRIAGE_APP_INSTALLATION_ID=... TRIAGE_APP_KEY_FILE=~/.config/agent-sync/triage-app.pem \
 #     sh relay/triage/install-launchd.sh [--load]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

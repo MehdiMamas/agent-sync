@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 
 export const KIB = 1024
-export const SPLIT_AT = 200 * KIB // claude-sync skips files over 256 KiB, so split well before
+export const SPLIT_AT = 200 * KIB // agent-sync skips files over 256 KiB, so split well before
 export const FILE_MAX = 256 * KIB
 export const TOTAL_MAX = 16 * 1024 * KIB
 export const INJECT_MAX = 48 * KIB // most that is put into one session's context
@@ -13,7 +13,7 @@ export const FULL_MAX = 8 * KIB // a rules source bigger than this is injected a
 export const HEAD_MAX = 2 * KIB
 
 // The git clone: <login>/agent-sync-personal (rules under personal-rules/) or the old <login>/claude-personal-rules (rules at the root).
-export const cloneDir = (env = process.env) => env.CLAUDE_SYNC_PERSONAL_DIR || join(homedir(), '.claude', 'personal-state')
+export const cloneDir = (env = process.env) => env.AGENT_SYNC_PERSONAL_DIR || env.CLAUDE_SYNC_PERSONAL_DIR || join(homedir(), '.claude', 'personal-state')
 // Where projects/, owners/ and memory/ live: personal-rules/ inside the clone when it exists, else the clone root.
 export const personalDir = (env = process.env) => {
   const c = cloneDir(env)
@@ -290,14 +290,14 @@ export function addRule(base, rule, dir) {
   if (!text) throw new Error('empty rule')
   const { file, split } = writableFile(base)
   const total = dirTotal(dir)
-  if (total + text.length > TOTAL_MAX) throw new Error(`personal rules would exceed the ${TOTAL_MAX / KIB / KIB} MiB total that claude-sync syncs`)
+  if (total + text.length > TOTAL_MAX) throw new Error(`personal rules would exceed the ${TOTAL_MAX / KIB / KIB} MiB total that agent-sync syncs`)
   mkdirSync(join(file, '..'), { recursive: true })
   const cur = existsSync(file) ? readFileSync(file, 'utf8') : ''
   writeFileSync(file, `${cur && !cur.endsWith('\n') ? `${cur}\n` : cur}- ${text.replace(/^[-*]\s+/, '')}\n`)
   const warnings = []
-  if (split) warnings.push(`the previous file reached ${SPLIT_AT / KIB} KiB, so this rule went to a new part file (${file}); claude-sync skips files over ${FILE_MAX / KIB} KiB`)
+  if (split) warnings.push(`the previous file reached ${SPLIT_AT / KIB} KiB, so this rule went to a new part file (${file}); agent-sync skips files over ${FILE_MAX / KIB} KiB`)
   else if (statSync(file).size >= SPLIT_AT * 0.9) warnings.push(`${file} is near ${SPLIT_AT / KIB} KiB: the next rule will start a new part file`)
-  if (total > TOTAL_MAX * 0.9) warnings.push('personal rules are near the 16 MiB total that claude-sync syncs')
+  if (total > TOTAL_MAX * 0.9) warnings.push('personal rules are near the 16 MiB total that agent-sync syncs')
 
   return { file, warnings }
 }

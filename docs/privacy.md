@@ -12,7 +12,7 @@ Sign-in uses GitHub's device flow and asks for two scopes:
 - `repo`: to create the group's private repo on your account, invite members to it, accept invitations, and read and write the shared files. GitHub has no smaller scope that covers private repos.
 - `read:user`: to read your GitHub login.
 
-The app finds group repos by their `claude-sync-group` topic. It does not read or change your other repos.
+The app finds group repos by their `agent-sync-group` topic (or `claude-sync-group`, from before the rename). It does not read or change your other repos.
 
 ## Before you join a group
 

@@ -4,7 +4,7 @@
 //! and reports no local edits for it. It never installs, starts or stops the script.
 use crate::core::Core;
 use crate::groups::{DEFAULT_REPO, OLD_DEFAULT_REPO};
-use claude_sync_engine::traits::Store;
+use agent_sync_engine::traits::Store;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 

@@ -5,20 +5,20 @@ use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::model::{ConflictView, EditView, Event};
 use crate::msg;
-use claude_sync_engine::claude_md::strip;
-use claude_sync_engine::paths::is_planned_path;
-use claude_sync_engine::plan::FileSet;
-use claude_sync_engine::secrets::scan;
-use claude_sync_engine::traits::{Disk, Remote, Store};
-use claude_sync_fs::exec::utc_stamp;
-use claude_sync_fs::{FsDisk, Scope};
-use claude_sync_store::{blob_sha, BaseRec};
+use agent_sync_engine::claude_md::strip;
+use agent_sync_engine::paths::is_planned_path;
+use agent_sync_engine::plan::FileSet;
+use agent_sync_engine::secrets::scan;
+use agent_sync_engine::traits::{Disk, Remote, Store};
+use agent_sync_fs::exec::utc_stamp;
+use agent_sync_fs::{FsDisk, Scope};
+use agent_sync_store::{blob_sha, BaseRec};
 use std::collections::BTreeMap;
 
 const CLAUDE_MD: &str = "CLAUDE.md";
 
-fn disk_copy(home: &claude_sync_fs::Home, repo: &str) -> Option<Vec<u8>> {
-    std::fs::read(claude_sync_fs::apply::copy_path(home, repo, CLAUDE_MD)).ok()
+fn disk_copy(home: &agent_sync_fs::Home, repo: &str) -> Option<Vec<u8>> {
+    std::fs::read(agent_sync_fs::apply::copy_path(home, repo, CLAUDE_MD)).ok()
 }
 
 fn kept_key(repo: &str) -> String {
@@ -99,10 +99,10 @@ impl Core {
                 &std::fs::read(self.home.claude.join("settings.json")).ok()?,
             )
             .ok()?;
-            claude_sync_engine::settings_edits::reconstruct(
+            agent_sync_engine::settings_edits::reconstruct(
                 &copy,
                 &local,
-                &claude_sync_fs::apply::load_owned(&self.db, repo),
+                &agent_sync_fs::apply::load_owned(&self.db, repo),
                 &self.pack_pinned(),
             )
         })();
@@ -210,7 +210,7 @@ impl Core {
                 .join(Scope::Group(repo.into()).dir())
                 .join(utc_stamp(self.now()))
                 .join(path);
-            claude_sync_fs::atomic::write_atomic(&to, &m)?;
+            agent_sync_fs::atomic::write_atomic(&to, &m)?;
         }
         if path != CLAUDE_MD {
             self.disk(repo).write(path, &theirs)?;
@@ -283,7 +283,7 @@ impl Core {
         let added = text
             .lines()
             .filter(|l| !old.contains(l))
-            .map(claude_sync_fs::redact::redact)
+            .map(agent_sync_fs::redact::redact)
             .collect();
         let secret = scan(&text)
             .first()
@@ -298,7 +298,7 @@ impl Core {
         let mine = match crate::review::load(&self.db, repo).filter(|_| path == CLAUDE_MD) {
             // v1 rebase: only what the person changed goes onto the group's text, so lines
             // they declined are not pushed back
-            Some(st) => claude_sync_engine::review::rebase(
+            Some(st) => agent_sync_engine::review::rebase(
                 &st.accepted,
                 &String::from_utf8_lossy(&mine),
                 &st.group,
@@ -412,7 +412,7 @@ impl Core {
         if path.is_empty() || !rel.components().all(|c| matches!(c, Component::Normal(_))) {
             return Err(Error::new("that is not a saved copy"));
         }
-        let scope = if repo.is_empty() || repo == claude_sync_store::PERSONAL {
+        let scope = if repo.is_empty() || repo == agent_sync_store::PERSONAL {
             Scope::Personal
         } else {
             Scope::Group(repo.to_string())

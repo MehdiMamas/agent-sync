@@ -11,7 +11,8 @@ export const SUBDIR = 'personal-rules'
 // Used until the rules are moved into REPO_NAME/SUBDIR, and for users who have no Agent Sync personal repo.
 export const FALLBACK_REPO_NAME = 'claude-personal-rules'
 export const OLD_REPO_NAME = 'claude-sync-personal'
-export const MARKER = 'claude-sync-personal.json'
+export const MARKER = 'agent-sync-personal.json'
+export const OLD_MARKER = 'claude-sync-personal.json'
 export const MOD_DIRS = ['projects', 'owners', 'memory']
 
 export function defaultExec(cmd, args, { cwd, timeout = 20000 } = {}) {
@@ -54,7 +55,7 @@ export function pull(dir, { exec = defaultExec } = {}) {
   return r.ok ? 'pulled' : `pull failed: ${r.err || 'unknown error'}`
 }
 
-// claude-sync/ belongs to the claude-sync app, and its copies from Windows arrive as CRLF (#557).
+// claude-sync/ (the app's folder inside the clone, kept under that name) belongs to the agent-sync app, and its copies from Windows arrive as CRLF (#557).
 export function ensureRepoFiles(dir) {
   const ig = join(dir, '.gitignore')
   const cur = existsSync(ig) ? readFileSync(ig, 'utf8') : ''
@@ -172,27 +173,28 @@ const hasModLayout = d => MOD_DIRS.some(n => existsSync(join(d, n)))
 // Read-only on the old app folder / repo: copies content into the new clone, never moves or edits the source.
 export function migrate({ login }, { exec = defaultExec, dir = cloneDir(), home = homedir() } = {}) {
   const log = []
-  let src = join(home, '.claude-sync', 'personal')
+  // the old app folder: where an older install keeps it, or where the app moved it
+  let src = [join(home, '.agent-sync', 'app', 'personal'), join(home, '.claude-sync', 'personal')].find(existsSync) ?? join(home, '.claude-sync', 'personal')
   let tmpRoot = null
   if (!existsSync(src)) {
     const old = `${login}/${OLD_REPO_NAME}`
     if (!safe(exec, 'gh', ['repo', 'view', old]).ok) return { copied: 0, log: ['migration skipped: no old folder or repo'] }
-    if (safe(exec, 'gh', ['api', `repos/${old}/contents/${MARKER}`]).ok) return { copied: 0, log: [`migration skipped: ${old} belongs to the claude-sync app (has ${MARKER})`] }
+    if ([MARKER, OLD_MARKER].some(m => safe(exec, 'gh', ['api', `repos/${old}/contents/${m}`]).ok)) return { copied: 0, log: [`migration skipped: ${old} belongs to the agent-sync app (has ${MARKER})`] }
     tmpRoot = mkdtempSync(join(dirname(dir), '.personal-old-'))
     src = join(tmpRoot, 'old')
     if (!safe(exec, 'gh', ['repo', 'clone', old, src], { timeout: 60000 }).ok) return { copied: 0, log: [`migration skipped: could not read ${old}`] }
   }
   try {
-    if (existsSync(join(src, MARKER))) return { copied: 0, log: [`migration skipped: ${src} has ${MARKER}, it belongs to the claude-sync app`] }
+    if ([MARKER, OLD_MARKER].some(m => existsSync(join(src, m)))) return { copied: 0, log: [`migration skipped: ${src} has ${MARKER}, it belongs to the agent-sync app`] }
     if (!hasModLayout(src)) return { copied: 0, log: [`migration skipped: ${src} has no projects/, owners/ or memory/`] }
     if (!isClone(dir)) return { copied: 0, log: ['migration skipped: run setup first, the new clone is missing'] }
     const copied = []
     const dest = existsSync(join(dir, SUBDIR)) ? join(dir, SUBDIR) : dir
     for (const n of MOD_DIRS) if (existsSync(join(src, n))) copyNoOverwrite(join(src, n), join(dest, n), 'migrated', copied)
-    const err = commitAndPush(dir, 'personal-rules: migrate from claude-sync-personal', exec)
+    const err = commitAndPush(dir, 'personal-rules: migrate from agent-sync-personal', exec)
     log.push(`copied ${copied.length} file(s) from ${src} into ${dir}`, ...copied.map(f => `  ${f}`))
     if (err) log.push(`warning: not pushed: ${err}`)
-    log.push(`Left untouched: ${src} and the repo ${login}/${OLD_REPO_NAME}. Moving the old folder out of ~/.claude-sync and renaming or deleting the old repo wait on you.`)
+    log.push(`Left untouched: ${src} and the repo ${login}/${OLD_REPO_NAME}. Moving the old folder out of the app's folder and renaming or deleting the old repo wait on you.`)
 
     return { copied: copied.length, log }
   } finally {

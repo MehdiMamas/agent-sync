@@ -7,11 +7,11 @@
 use crate::apply;
 use crate::disk::{FsDisk, Home, Scope};
 use crate::exec::{Applied, Exec};
-use claude_sync_engine::formats::group::{SyncFlags, FILE, MAX_PLUGIN_FILE};
-use claude_sync_engine::paths::is_planned_path;
-use claude_sync_engine::plan::{plan, FileSet, Opts, Plan, Scope as PlanScope};
-use claude_sync_engine::traits::{Disk, Head, Remote, Store};
-use claude_sync_store::{blobs_by_sha, Db, RequestRow, PERSONAL};
+use agent_sync_engine::formats::group::{find, SyncFlags, FILE, MAX_PLUGIN_FILE};
+use agent_sync_engine::paths::is_planned_path;
+use agent_sync_engine::plan::{plan, FileSet, Opts, Plan, Scope as PlanScope};
+use agent_sync_engine::traits::{Disk, Head, Remote, Store};
+use agent_sync_store::{blobs_by_sha, Db, RequestRow, PERSONAL};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::path::Path;
@@ -69,7 +69,7 @@ pub struct Gated {
     /// Store key and bytes of the review state, written only after the copy is written.
     pub save: Option<(String, Vec<u8>)>,
     /// The changes accepted this pass, patched into an edited copy.
-    pub applied: Vec<claude_sync_engine::review::Item>,
+    pub applied: Vec<agent_sync_engine::review::Item>,
 }
 /// Review gate: gets the remote CLAUDE.md text, returns what may be imported.
 pub type Gate<'a> = dyn Fn(Option<&[u8]>) -> Option<Gated> + 'a;
@@ -146,8 +146,8 @@ fn oversize(path: &str, bytes: &[u8]) -> bool {
 /// The sync switches as the head's group file has them now (a pass never runs on last time's
 /// switches); the kept ones when the head did not move or the file does not read.
 fn fresh_flags(all: Option<&FileSet>, kept: &SyncFlags) -> SyncFlags {
-    all.and_then(|a| a.get(FILE))
-        .and_then(|b| claude_sync_engine::formats::group::GroupFile::open(b).ok())
+    all.and_then(find)
+        .and_then(|b| agent_sync_engine::formats::group::GroupFile::open(b).ok())
         .map(|d| d.value.sync)
         .unwrap_or_else(|| kept.clone())
 }
@@ -243,7 +243,7 @@ impl Pass<'_> {
                 head.as_ref(),
                 &parent,
                 remote,
-                "claude-sync",
+                "agent-sync",
             )
             .map_err(|e| s(&e))?;
         if head.is_some() {
@@ -272,7 +272,7 @@ impl Pass<'_> {
         )?;
         if let Some(all) = raw {
             // the group file as read, so the flags of the next pass need no network
-            if let Some(b) = all.get(FILE) {
+            if let Some(b) = find(&all) {
                 let _ = Store::write(self.db, &format!("group-file/{}", g.repo), b);
             }
             // repo-only, never applied: the jobs of the group are read from this copy

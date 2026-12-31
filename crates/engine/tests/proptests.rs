@@ -1,10 +1,10 @@
 //! v2-EngRules properties of the planner and merges.
-use claude_sync_engine::formats::group::SyncFlags;
-use claude_sync_engine::formats::schedules::{validate, MAX_JOBS, MAX_PROMPT, MAX_TIMEOUT};
-use claude_sync_engine::merge::merge_lines;
-use claude_sync_engine::paths::{is_personal_path, is_planned_path};
-use claude_sync_engine::plan::{plan, FileSet, Opts, Plan, Scope};
-use claude_sync_engine::secrets::{scan, ALLOW_MARKER, PATTERNS};
+use agent_sync_engine::formats::group::SyncFlags;
+use agent_sync_engine::formats::schedules::{validate, MAX_JOBS, MAX_PROMPT, MAX_TIMEOUT};
+use agent_sync_engine::merge::merge_lines;
+use agent_sync_engine::paths::{is_personal_path, is_planned_path};
+use agent_sync_engine::plan::{plan, FileSet, Opts, Plan, Scope};
+use agent_sync_engine::secrets::{scan, ALLOW_MARKER, PATTERNS};
 use proptest::prelude::*;
 use std::collections::BTreeSet;
 

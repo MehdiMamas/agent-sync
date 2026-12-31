@@ -1,15 +1,15 @@
 //! One typed function per row of v2-Endpoints. Callers name themselves with `with_caller`.
 use crate::client::PlainBody;
 use crate::{Client, Error, Result};
+use agent_sync_engine::traits::Head;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use claude_sync_engine::traits::Head;
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// Topic that marks a repo as a group.
-pub const TOPIC: &str = "claude-sync-group";
+pub const TOPIC: &str = "agent-sync-group";
 /// Name of the ruleset that keeps everyone but admins from pushing to main.
 pub const HOST_LOCK_NAME: &str = "claude-sync: only the host updates the group";
 
@@ -560,7 +560,7 @@ impl Client {
     ) -> Result<Pull> {
         let body = json!({
             "title": title, "head": head, "base": base,
-            "body": "Proposed with claude-sync. Approve or decline it in the claude-sync app.",
+            "body": "Proposed with agent-sync. Approve or decline it in the agent-sync app.",
         });
         self.send(Method::POST, &rp(o, r, "/pulls"), Some(&body))?
             .json()

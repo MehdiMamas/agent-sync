@@ -16,7 +16,7 @@ function back(error?: string, cookies: string[] = []): Response {
 async function loginFor(code: string, clientId: string, clientSecret: string): Promise<string | null> {
   const res = await fetch("https://github.com/login/oauth/access_token", {
     method: "POST",
-    headers: { accept: "application/json", "content-type": "application/json", "user-agent": "claude-sync-relay" },
+    headers: { accept: "application/json", "content-type": "application/json", "user-agent": "agent-sync-relay" },
     body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code }),
   });
   if (!res.ok) {

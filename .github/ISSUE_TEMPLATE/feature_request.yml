@@ -11,7 +11,7 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: What would you like claude-sync to do?
+      label: What would you like agent-sync to do?
     validations:
       required: true
   - type: textarea

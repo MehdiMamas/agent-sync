@@ -9,9 +9,9 @@ test("latest.json has the four platforms with each .sig, and no linux-aarch64", 
   const d = mkdtempSync(join(tmpdir(), "latest-"));
   const v = "2.0.0";
   for (const n of [
-    `claude-sync_${v}_windows_x86_64-setup.exe`,
-    `claude-sync_${v}_darwin_universal.app.tar.gz`,
-    `claude-sync_${v}_linux_x86_64.AppImage`,
+    `agent-sync_${v}_windows_x86_64-setup.exe`,
+    `agent-sync_${v}_darwin_universal.app.tar.gz`,
+    `agent-sync_${v}_linux_x86_64.AppImage`,
   ])
     writeFileSync(join(d, `${n}.sig`), `sig-of-${n}\n`);
   const j = latest(d, v, "o/r");
@@ -22,6 +22,6 @@ test("latest.json has the four platforms with each .sig, and no linux-aarch64", 
     "linux-x86_64",
   ]);
   assert.equal(j.version, v);
-  assert.equal(j.platforms["darwin-x86_64"].url, `https://github.com/o/r/releases/download/v2.0.0/claude-sync_2.0.0_darwin_universal.app.tar.gz`);
-  assert.equal(j.platforms["windows-x86_64"].signature, `sig-of-claude-sync_2.0.0_windows_x86_64-setup.exe`);
+  assert.equal(j.platforms["darwin-x86_64"].url, `https://github.com/o/r/releases/download/v2.0.0/agent-sync_2.0.0_darwin_universal.app.tar.gz`);
+  assert.equal(j.platforms["windows-x86_64"].signature, `sig-of-agent-sync_2.0.0_windows_x86_64-setup.exe`);
 });

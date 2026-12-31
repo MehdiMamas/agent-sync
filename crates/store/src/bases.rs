@@ -3,7 +3,7 @@
 //! (the v1 import fills hashes only: the bytes of those come from the v1 `base/files` tree
 //! until the first v2 pass saves them), the personal repo's in `personal_base_files`.
 use crate::{Db, Result};
-use claude_sync_engine::plan::FileSet;
+use agent_sync_engine::plan::FileSet;
 use rusqlite::{params, OptionalExtension};
 use sha1::{Digest as _, Sha1};
 use sha2::Sha256;

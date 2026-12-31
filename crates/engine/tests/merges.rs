@@ -1,7 +1,7 @@
 //! Examples for the settings merge, the CLAUDE.md block and the review state.
-use claude_sync_engine::claude_md::{compose_block, strip, GroupCopy};
-use claude_sync_engine::review::{ReviewState, Step};
-use claude_sync_engine::settings::{filter_blocked, machine_specific, merge, unapply, Owned};
+use agent_sync_engine::claude_md::{compose_block, strip, GroupCopy};
+use agent_sync_engine::review::{ReviewState, Step};
+use agent_sync_engine::settings::{filter_blocked, machine_specific, merge, unapply, Owned};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -66,9 +66,9 @@ fn block_follows_group_order_and_strip_keeps_own_text() {
         present: true,
     };
     let groups = [
-        g("/h/.claude-sync/groups/o__a/CLAUDE.md", false),
-        g("/h/.claude-sync/groups/o__b/CLAUDE.md", true),
-        g("/h/.claude-sync/groups/o__c/CLAUDE.md", false),
+        g("/h/.agent-sync/app/groups/o__a/CLAUDE.md", false),
+        g("/h/.agent-sync/app/groups/o__b/CLAUDE.md", true),
+        g("/h/.agent-sync/app/groups/o__c/CLAUDE.md", false),
     ];
     let out = compose_block(Some(b"mine\n"), &groups, Some("/h")).unwrap();
     let s = String::from_utf8(out.clone()).unwrap();
