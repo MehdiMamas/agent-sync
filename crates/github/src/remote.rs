@@ -1,10 +1,9 @@
 //! The engine's `Remote` on the client (v2-Class). Files cross as blobs: only paths whose
-//! blob sha changed are downloaded (kept in memory by sha), and a push is blobs, one tree on
-//! the parent's tree, one commit, then a non-forced ref move.
+//! blob sha changed are downloaded (kept in memory by sha), and a push is one tree on the
+//! parent's tree with the text in it, one commit, then a non-forced ref move.
 use crate::{Client, Error};
 use agent_sync_engine::plan::FileSet;
 use agent_sync_engine::traits::{Head, IoError, IoResult, Remote};
-use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 
 pub struct GithubRemote {
@@ -94,22 +93,8 @@ impl Remote for GithubRemote {
             };
         }
         let base = self.client.tree(o, r, parent, false).map_err(io)?.sha;
-        let mut entries = Vec::new();
-        for (path, bytes) in pushes {
-            let sha = match bytes {
-                Some(b) => {
-                    let s = self.client.create_blob(o, r, b).map_err(io)?;
-                    let mut memo = self.client.blob_memo();
-                    memo.entry(self.key())
-                        .or_default()
-                        .insert(s.clone(), b.clone());
-                    json!(s)
-                }
-                None => json!(null),
-            };
-            entries.push(json!({"path": path, "mode": "100644", "type": "blob", "sha": sha}));
-        }
-        let tree = self.client.create_tree(o, r, &base, &entries).map_err(io)?;
+        let files = pushes.iter().map(|(p, b)| (p, b.as_ref()));
+        let tree = self.client.save_tree(o, r, &base, files).map_err(io)?;
         let commit = self
             .client
             .create_commit(o, r, message, &tree, parent)
