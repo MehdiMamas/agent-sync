@@ -12,6 +12,10 @@ updates:
       - "/relay"
     schedule:
       interval: weekly
+    ignore:
+      # the oldest Node we support sets the types' version
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
