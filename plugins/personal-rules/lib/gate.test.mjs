@@ -70,9 +70,10 @@ test('ack: --none with a reason passes', () => assert.equal(isAck({ id: 'issue:1
 test('ack: --added 0 is refused', () => assert.equal(isAck({ id: 'issue:1', added: 0 }), false))
 
 test('commandCwd: cd prefix, git -C, else session cwd', () => {
-  assert.equal(commandCwd('cd /w/t && git push', '/s'), '/w/t')
-  assert.equal(commandCwd("cd '/w/a b' && gh pr create", '/s'), '/w/a b')
-  assert.equal(commandCwd('cd .worktrees/x && git push', '/s'), '/s/.worktrees/x')
-  assert.equal(commandCwd('git -C /w/t push origin HEAD', '/s'), '/w/t')
-  assert.equal(commandCwd('gh pr comment 21 --body x', '/s'), '/s')
+  const cwd = join(tmpdir(), 'session')
+  assert.equal(commandCwd('cd /w/t && git push', cwd), '/w/t')
+  assert.equal(commandCwd("cd '/w/a b' && gh pr create", cwd), '/w/a b')
+  assert.equal(commandCwd('cd .worktrees/x && git push', cwd), join(cwd, '.worktrees', 'x'))
+  assert.equal(commandCwd('git -C /w/t push origin HEAD', cwd), '/w/t')
+  assert.equal(commandCwd('gh pr comment 21 --body x', cwd), cwd)
 })

@@ -1,4 +1,5 @@
-import { expect, test } from 'claude-code/testing'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
 import { isPostShape, isRulesRemote, reason, rulesCheckoutPresent, ruleGuard, stampAgent } from './logic.ts'
 
 const home = '/Users/me'
@@ -7,83 +8,85 @@ const REASON = reason(checkout)
 const g = (tool: string, input: Record<string, unknown>, allowedCwd = false) => ruleGuard({ tool, input, home, allowedCwd, checkout })
 
 test('remote check', () => {
-  expect(isRulesRemote('https://github.com/ann/claude-sync-data.git\n')).toBe(true)
-  expect(isRulesRemote('git@github.com:ann/claude-sync.git')).toBe(true)
-  expect(isRulesRemote('git@github.com:ann/agent-sync-data.git')).toBe(true)
-  expect(isRulesRemote('https://github.com/ann/other.git')).toBe(false)
+  assert.equal(isRulesRemote('https://github.com/ann/claude-sync-data.git\n'), true)
+  assert.equal(isRulesRemote('git@github.com:ann/claude-sync.git'), true)
+  assert.equal(isRulesRemote('git@github.com:ann/agent-sync-data.git'), true)
+  assert.equal(isRulesRemote('https://github.com/ann/other.git'), false)
 })
 test('refuses edits to global CLAUDE.md', () => {
-  for (const t of ['Edit', 'Write', 'MultiEdit']) expect(g(t, { file_path: '/Users/me/.claude/CLAUDE.md' })).toBe(REASON)
-  expect(g('NotebookEdit', { notebook_path: '/Users/me/.claude/CLAUDE.md' })).toBe(REASON)
-  expect(g('Edit', { file_path: '~/.claude/CLAUDE.md' })).toBe(REASON)
+  for (const t of ['Edit', 'Write', 'MultiEdit']) assert.equal(g(t, { file_path: '/Users/me/.claude/CLAUDE.md' }), REASON)
+  assert.equal(g('NotebookEdit', { notebook_path: '/Users/me/.claude/CLAUDE.md' }), REASON)
+  assert.equal(g('Edit', { file_path: '~/.claude/CLAUDE.md' }), REASON)
 })
 test('refuses the rule files and personal clones of both names (the old claude-sync ones too)', () => {
-  expect(g('Edit', { file_path: '/Users/me/.claude-sync/groups/x/CLAUDE.md' })).toBe(REASON)
-  expect(g('Edit', { file_path: '/Users/me/x/claude-sync-personal/p/rules.md' })).toBe(REASON)
-  expect(g('Bash', { command: 'cd ~/.claude-sync/claude-sync-personal && git push' })).toBe(REASON)
+  assert.equal(g('Edit', { file_path: '/Users/me/.claude-sync/groups/x/CLAUDE.md' }), REASON)
+  assert.equal(g('Edit', { file_path: '/Users/me/x/claude-sync-personal/p/rules.md' }), REASON)
+  assert.equal(g('Bash', { command: 'cd ~/.claude-sync/claude-sync-personal && git push' }), REASON)
 })
 
 test('refuses agent-sync rule files and personal clones', () => {
-  expect(g('Edit', { file_path: '/Users/me/.agent-sync/groups/x/CLAUDE.md' })).toBe(REASON)
-  expect(g('Write', { file_path: '/Users/me/.agent-sync/personal/rules.md' })).toBe(REASON)
-  expect(g('Edit', { file_path: '/Users/me/.agent-sync/a/AGENTS.md' })).toBe(REASON)
-  expect(g('Edit', { file_path: '/Users/me/x/agent-sync-personal/p/rules.md' })).toBe(REASON)
+  assert.equal(g('Edit', { file_path: '/Users/me/.agent-sync/groups/x/CLAUDE.md' }), REASON)
+  assert.equal(g('Write', { file_path: '/Users/me/.agent-sync/personal/rules.md' }), REASON)
+  assert.equal(g('Edit', { file_path: '/Users/me/.agent-sync/a/AGENTS.md' }), REASON)
+  assert.equal(g('Edit', { file_path: '/Users/me/x/agent-sync-personal/p/rules.md' }), REASON)
 })
 test('refuses Bash writes to rule files', () => {
   for (const c of ['echo x >> ~/.claude/CLAUDE.md', 'sed -i "" s/a/b/ ~/.claude/CLAUDE.md', 'tee ~/.claude/CLAUDE.md', 'perl -pi -e 1 ~/.claude/CLAUDE.md',
     "python3 -c \"open('/Users/me/.claude/CLAUDE.md','w')\"", 'mv a ~/.claude/CLAUDE.md', 'cp a ~/.agent-sync/groups/g/CLAUDE.md', 'cd ~/.agent-sync/agent-sync-personal && git push'])
-    expect(g('Bash', { command: c })).toBe(REASON)
+    assert.equal(g('Bash', { command: c }), REASON)
 })
 test('refuses Bash writes through a redirect, sed -i or cp onto a rule file', () => {
   for (const c of ['echo x > ~/.claude/CLAUDE.md', 'echo x >~/.claude/CLAUDE.md', 'cat a | tee -a ~/.claude/CLAUDE.md', 'sed -i.bak s/a/b/ ~/.claude/CLAUDE.md', 'cp -f a ~/.claude/CLAUDE.md'])
-    expect(g('Bash', { command: c })).toBe(REASON)
+    assert.equal(g('Bash', { command: c }), REASON)
 })
 test('allows a heredoc script that only mentions a rule file', () => {
   const c = "cat > /tmp/s.mjs <<'EOF'\nconst f = () => 1 // reads ~/.claude/CLAUDE.md\nEOF\nnode /tmp/s.mjs"
-  expect(g('Bash', { command: c })).toBeUndefined()
-  expect(g('Bash', { command: 'grep foo ~/.claude/CLAUDE.md > /tmp/out.txt' })).toBeUndefined()
-  expect(g('Bash', { command: 'echo "see ~/.claude/CLAUDE.md => x" > notes.txt' })).toBeUndefined()
-  expect(g('Bash', { command: 'git push origin f' })).toBeUndefined()
+  assert.equal(g('Bash', { command: c }), undefined)
+  assert.equal(g('Bash', { command: 'grep foo ~/.claude/CLAUDE.md > /tmp/out.txt' }), undefined)
+  assert.equal(g('Bash', { command: 'echo "see ~/.claude/CLAUDE.md => x" > notes.txt' }), undefined)
+  assert.equal(g('Bash', { command: 'git push origin f' }), undefined)
 })
 test('refuses rule skills', () => {
-  for (const s of ['group-memory', 'personal-rule', 'personal-rules:personal-rule']) expect(g('Skill', { skill: s })).toBe(REASON)
+  for (const s of ['group-memory', 'personal-rule', 'personal-rules:personal-rule']) assert.equal(g('Skill', { skill: s }), REASON)
 })
 test('allows inside the rules checkouts', () => {
-  expect(g('Edit', { file_path: '/Users/me/.claude/CLAUDE.md' }, true)).toBeUndefined()
-  expect(g('Skill', { skill: 'group-memory' }, true)).toBeUndefined()
-  expect(g('Bash', { command: 'echo x >> ~/.claude/CLAUDE.md' }, true)).toBeUndefined()
+  assert.equal(g('Edit', { file_path: '/Users/me/.claude/CLAUDE.md' }, true), undefined)
+  assert.equal(g('Skill', { skill: 'group-memory' }, true), undefined)
+  assert.equal(g('Bash', { command: 'echo x >> ~/.claude/CLAUDE.md' }, true), undefined)
 })
 test('never refuses reads', () => {
-  expect(g('Read', { file_path: '/Users/me/.claude/CLAUDE.md' })).toBeUndefined()
-  expect(g('Bash', { command: 'cat ~/.claude/CLAUDE.md' })).toBeUndefined()
-  expect(g('Bash', { command: 'grep foo ~/.claude/CLAUDE.md' })).toBeUndefined()
+  assert.equal(g('Read', { file_path: '/Users/me/.claude/CLAUDE.md' }), undefined)
+  assert.equal(g('Bash', { command: 'cat ~/.claude/CLAUDE.md' }), undefined)
+  assert.equal(g('Bash', { command: 'grep foo ~/.claude/CLAUDE.md' }), undefined)
 })
 test('project CLAUDE.md, AGENTS.md, memory and other skills stay editable', () => {
-  expect(g('Edit', { file_path: '/Users/me/Projects/app/CLAUDE.md' })).toBeUndefined()
-  expect(g('Edit', { file_path: '/Users/me/Projects/app/AGENTS.md' })).toBeUndefined()
-  expect(g('Write', { file_path: '/Users/me/.claude/projects/-x/memory/MEMORY.md' })).toBeUndefined()
-  expect(g('Edit', { file_path: '/Users/me/.agent-sync/groups/x/settings.json' })).toBeUndefined()
-  expect(g('Skill', { skill: 'init' })).toBeUndefined()
-  expect(g('Bash', { command: 'echo x > notes.txt' })).toBeUndefined()
+  assert.equal(g('Edit', { file_path: '/Users/me/Projects/app/CLAUDE.md' }), undefined)
+  assert.equal(g('Edit', { file_path: '/Users/me/Projects/app/AGENTS.md' }), undefined)
+  assert.equal(g('Write', { file_path: '/Users/me/.claude/projects/-x/memory/MEMORY.md' }), undefined)
+  assert.equal(g('Edit', { file_path: '/Users/me/.agent-sync/groups/x/settings.json' }), undefined)
+  assert.equal(g('Skill', { skill: 'init' }), undefined)
+  assert.equal(g('Bash', { command: 'echo x > notes.txt' }), undefined)
 })
 
 test('post shapes for the compliance gate', () => {
-  for (const c of ['gh pr create --title x', 'gh pr comment 3 -b x', 'gh pr edit 3', 'gh pr review 3', 'gh issue comment 4 -b x', 'gh api repos/o/r/issues/1/comments -f body=x', 'git push origin f']) expect(isPostShape(c)).toBe(true)
-  for (const c of ['ls', 'gh pr view 3', 'gh api repos/o/r/issues/1/comments', 'git status']) expect(isPostShape(c)).toBe(false)
+  for (const c of ['gh pr create --title x', 'gh pr comment 3 -b x', 'gh pr edit 3', 'gh pr review 3', 'gh issue comment 4 -b x', 'gh api repos/o/r/issues/1/comments -f body=x', 'git push origin f']) assert.equal(isPostShape(c), true)
+  for (const c of ['ls', 'gh pr view 3', 'gh api repos/o/r/issues/1/comments', 'git status']) assert.equal(isPostShape(c), false)
 })
 test('stampAgent stamps the reviewer and refuses the author session', () => {
-  expect(stampAgent('ls', 'a')).toBe(null)
-  expect(stampAgent('node r/rule.mjs check --record f.json', undefined)).toHaveProperty('deny')
-  expect(stampAgent('node r/rule.mjs check --record f.json --agent evil', 'a1')).toEqual({ command: 'node r/rule.mjs check --record f.json --agent a1' })
+  assert.equal(stampAgent('ls', 'a'), null)
+  const denied = stampAgent('node r/rule.mjs check --record f.json', undefined)
+  assert.ok(denied && 'deny' in denied)
+  assert.deepEqual(stampAgent('node r/rule.mjs check --record f.json --agent evil', 'a1'), { command: 'node r/rule.mjs check --record f.json --agent a1' })
 })
 test('reason names the found path', () => {
-  expect(reason('/x/rules')).toContain('project_dir /x/rules,')
-  expect(reason('/x/rules')).not.toContain('~/Projects')
+  const message = reason('/x/rules')
+  assert.ok(message.includes('group repo (/x/rules)'))
+  assert.ok(!message.includes('~/Projects'))
 })
 test('rulesCheckoutPresent', async () => {
   const dir = '/Users/me/Projects/claude-sync-data'
-  expect(await rulesCheckoutPresent(home, () => false, () => 'https://github.com/ann/claude-sync-data.git')).toBeUndefined()
-  expect(await rulesCheckoutPresent(home, (p) => p === dir, () => 'https://github.com/ann/claude-sync-data.git')).toBe(dir)
-  expect(await rulesCheckoutPresent(home, () => true, () => 'https://github.com/ann/other.git')).toBeUndefined()
-  expect(await rulesCheckoutPresent(home, () => true, () => undefined)).toBeUndefined()
+  assert.equal(await rulesCheckoutPresent(home, () => false, () => 'https://github.com/ann/claude-sync-data.git'), undefined)
+  assert.equal(await rulesCheckoutPresent(home, (p) => p === dir, () => 'https://github.com/ann/claude-sync-data.git'), dir)
+  assert.equal(await rulesCheckoutPresent(home, () => true, () => 'https://github.com/ann/other.git'), undefined)
+  assert.equal(await rulesCheckoutPresent(home, () => true, () => undefined), undefined)
 })
