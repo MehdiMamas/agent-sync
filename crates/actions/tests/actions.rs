@@ -73,7 +73,6 @@ impl T {
             now: Arc::new(move || clock.load(Ordering::SeqCst)),
             device: format!("ann@{}", self.device),
             procs: Arc::new(claude_sync_actions::handover::NoProcs),
-            runner: Arc::new(claude_sync_actions::runner::NoRunner),
             no_auto_personal: self.no_auto.load(Ordering::SeqCst),
             gh: None,
         }
