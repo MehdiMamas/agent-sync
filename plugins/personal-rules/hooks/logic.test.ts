@@ -7,10 +7,10 @@ const REASON = reason(checkout)
 const g = (tool: string, input: Record<string, unknown>, allowedCwd = false) => ruleGuard({ tool, input, home, allowedCwd, checkout })
 
 test('remote check', () => {
-  expect(isRulesRemote('https://github.com/MehdiMamas/claude-sync-data.git\n')).toBe(true)
-  expect(isRulesRemote('git@github.com:MehdiMamas/claude-sync.git')).toBe(true)
-  expect(isRulesRemote('git@github.com:MehdiMamas/agent-sync-data.git')).toBe(true)
-  expect(isRulesRemote('https://github.com/MehdiMamas/other.git')).toBe(false)
+  expect(isRulesRemote('https://github.com/ann/claude-sync-data.git\n')).toBe(true)
+  expect(isRulesRemote('git@github.com:ann/claude-sync.git')).toBe(true)
+  expect(isRulesRemote('git@github.com:ann/agent-sync-data.git')).toBe(true)
+  expect(isRulesRemote('https://github.com/ann/other.git')).toBe(false)
 })
 test('refuses edits to global CLAUDE.md', () => {
   for (const t of ['Edit', 'Write', 'MultiEdit']) expect(g(t, { file_path: '/Users/me/.claude/CLAUDE.md' })).toBe(REASON)
@@ -76,8 +76,8 @@ test('reason names the found path', () => {
 })
 test('rulesCheckoutPresent', async () => {
   const dir = '/Users/me/Projects/claude-sync-data'
-  expect(await rulesCheckoutPresent(home, () => false, () => 'https://github.com/MehdiMamas/claude-sync-data.git')).toBeUndefined()
-  expect(await rulesCheckoutPresent(home, (p) => p === dir, () => 'https://github.com/MehdiMamas/claude-sync-data.git')).toBe(dir)
-  expect(await rulesCheckoutPresent(home, () => true, () => 'https://github.com/MehdiMamas/other.git')).toBeUndefined()
+  expect(await rulesCheckoutPresent(home, () => false, () => 'https://github.com/ann/claude-sync-data.git')).toBeUndefined()
+  expect(await rulesCheckoutPresent(home, (p) => p === dir, () => 'https://github.com/ann/claude-sync-data.git')).toBe(dir)
+  expect(await rulesCheckoutPresent(home, () => true, () => 'https://github.com/ann/other.git')).toBeUndefined()
   expect(await rulesCheckoutPresent(home, () => true, () => undefined)).toBeUndefined()
 })
