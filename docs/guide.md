@@ -33,7 +33,7 @@ Turn on **Personal memory** in **Settings → Personal**. The app makes a privat
 A group is a private GitHub repo with the shared files. The person who creates it is the host.
 
 1. **Create.** Click **New group**, give it a name and click **Create group**. The group starts empty.
-2. **Add the first files.** The window has no button for this yet. Clone the group's repo, add a `CLAUDE.md` or a `skills/<name>/` folder, and push. [The layout](architecture.md#4-group-repo) lists what a group can hold. Check for anything personal first: everyone in the group will see it, and the app's secret check does not run on files you push yourself.
+2. **Add the first files.** The window has no button for this yet ([#308](https://github.com/MehdiMamas/agent-sync/issues/308)). Clone the group's repo, add a `CLAUDE.md` or a `skills/<name>/` folder, and push. [The layout](architecture.md#4-group-repo) lists what a group can hold. Check for anything personal first: everyone in the group will see it, and the app's secret check does not run on files you push yourself.
 3. **Invite.** Open the group's **Members** tab and add your friends' GitHub logins. GitHub sends each of them an invitation. Only the host adds or removes members.
 4. **Join.** Your friend installs Agent Sync, signs in and clicks **Accept** under **Invitations**.
 5. **Change.** When you edit a shared file, it shows up on the **Contents** tab under **Local edits**. Click **Share** to send it to the group, **Keep mine** to keep it to yourself, or **Undo** to get the group's version back.

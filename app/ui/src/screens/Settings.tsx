@@ -265,7 +265,7 @@ function Personal(c: SettingsCtx & { sub: string[] }) {
             >
               {p.on ? (
                 <>
-                  Your own CLAUDE.md, rules, memory, settings and skills, through your private repo{" "}
+                  Your own CLAUDE.md, memory and settings, through your private repo{" "}
                   <span className="mono">{p.repo}</span>
                 </>
               ) : p.offer || p.error ? (

@@ -31,7 +31,7 @@ Three rules have held from the start:
 - **Code for one group inside everyone's app.** That move was built into the app itself, so every install carried it.
 - **Installing plugins over SSH.** People without an SSH key on GitHub could not get their group's plugins.
 - **Tests that wait a fixed time.** They passed on a fast computer and failed on a busy one.
-- **A new window without everything the old one had.** The 2.0 window has no button to add the first instructions or skills to a group, so today you add them with git.
+- **A new window without everything the old one had.** The 2.0 window has no button to add the first instructions or skills to a group, so today you add them with git ([#308](https://github.com/MehdiMamas/agent-sync/issues/308)).
 
 ## What we changed, and why
 
@@ -48,11 +48,12 @@ Three rules have held from the start:
 ## What we haven't tried
 
 - **A preview on the second computer.** Today it joins and syncs. Showing exactly what would arrive, before the first write, is part of the redesign in [#300](https://github.com/MehdiMamas/agent-sync/issues/300).
-- **Syncing your personal skills, agents and commands.** Only groups carry those today.
+- **Syncing your personal skills, agents and commands.** Only groups carry those today ([#312](https://github.com/MehdiMamas/agent-sync/issues/312)).
 - **Codex or any other tool.** The app only knows Claude Code's files.
-- **Uploading many files in one request.** Each changed file is still its own upload ([#281](https://github.com/MehdiMamas/agent-sync/issues/281)).
+- **Uploading many files in one request.** Each changed file is still its own upload ([#311](https://github.com/MehdiMamas/agent-sync/issues/311)).
 - **Claude Code's own marketplace for plugins**, instead of our own installer ([#292](https://github.com/MehdiMamas/agent-sync/issues/292), phase 2).
 - **A real Linux desktop.** CI builds and tests it, but nobody has told us how it runs ([#210](https://github.com/MehdiMamas/agent-sync/issues/210)).
+- **Feeding random bytes to the code that reads other people's files** ([#310](https://github.com/MehdiMamas/agent-sync/issues/310)).
 - **Following a public setup by link**, read-only ([#194](https://github.com/MehdiMamas/agent-sync/issues/194)).
 - **A code-signed Windows installer.** It costs money every year, so Windows still shows a warning.
 - **End-to-end encryption.** GitHub can read what is in your private repo.
