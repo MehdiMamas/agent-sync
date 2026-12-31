@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -236,16 +236,28 @@ test('localRuleFiles flags CLAUDE.local.md, an ignored CLAUDE.md, and a folder w
   assert.deepEqual(localRuleFiles(c), ['CLAUDE.md']) // tracked, but no remote
 })
 
-test('localRuleFiles skips a tracked CLAUDE.md in a repo with a remote, and symlinks', () => {
+test('localRuleFiles skips a tracked CLAUDE.md in a repo with a remote', () => {
   const a = ghRepo()
   writeFileSync(join(a, 'CLAUDE.md'), 'x')
   sh(a, 'add', 'CLAUDE.md')
   assert.deepEqual(localRuleFiles(a), [])
+})
 
-  const b = ghRepo()
-  writeFileSync(join(b, 'upstream.md'), 'x')
-  symlinkSync('upstream.md', join(b, 'CLAUDE.md'))
-  assert.deepEqual(localRuleFiles(b), [])
+test('localRuleFiles skips a symlink even when a regular file at that path is a local rule', t => {
+  const repo = ghRepo()
+  const file = join(repo, 'CLAUDE.md')
+  writeFileSync(join(repo, '.gitignore'), 'CLAUDE.md\n')
+  writeFileSync(file, 'x')
+  assert.deepEqual(localRuleFiles(repo), ['CLAUDE.md'])
+
+  renameSync(file, join(repo, 'upstream.md'))
+  try {
+    symlinkSync('upstream.md', file, 'file')
+  } catch (err) {
+    if (process.platform === 'win32' && err.code === 'EPERM') return t.skip('Windows denied permission to create a file symlink (EPERM)')
+    throw err
+  }
+  assert.deepEqual(localRuleFiles(repo), [])
 })
 
 test('the guard refuses and allows the same cases', () => {
