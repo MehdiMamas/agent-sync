@@ -122,8 +122,6 @@ impl T {
             json!({"content": b64, "encoding": "base64"}),
         )
         .await;
-        self.mock("POST", &format!("{r}/git/blobs"), 201, json!({"sha": "b2"}))
-            .await;
         self.mock("POST", &format!("{r}/git/trees"), 201, json!({"sha": "t1"}))
             .await;
         self.mock(
@@ -1860,24 +1858,25 @@ async fn recent_logs_are_the_newest_file_redacted_and_cut() {
     assert!(out.ends_with("[redacted]") && !out.contains(&secret) && !out.contains("old"));
 }
 
+/// The text of the files in the body of a "create a tree" request.
+fn tree_texts(body: &serde_json::Value) -> Vec<String> {
+    let entries = body["tree"].as_array().unwrap();
+    entries
+        .iter()
+        .filter_map(|e| e["content"].as_str().map(String::from))
+        .collect()
+}
+
 impl T {
-    /// What each push to `zed/team` sent: blob contents in order.
+    /// What each push to `zed/team` sent: file contents in order.
     async fn pushed_blobs(&self) -> Vec<String> {
         self.server
             .received_requests()
             .await
             .unwrap()
             .into_iter()
-            .filter(|r| r.method.as_str() == "POST" && r.url.path() == "/repos/zed/team/git/blobs")
-            .map(|r| {
-                let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
-                let b = base64::Engine::decode(
-                    &base64::engine::general_purpose::STANDARD,
-                    v["content"].as_str().unwrap(),
-                )
-                .unwrap();
-                String::from_utf8(b).unwrap()
-            })
+            .filter(|r| r.method.as_str() == "POST" && r.url.path() == "/repos/zed/team/git/trees")
+            .flat_map(|r| tree_texts(&serde_json::from_slice(&r.body).unwrap()))
             .collect()
     }
     async fn tree_paths(&self) -> Vec<String> {
@@ -2645,6 +2644,12 @@ mod personal {
                     let mut snap = g.snaps.get(&base).cloned().unwrap_or_default();
                     for e in v["tree"].as_array().unwrap() {
                         let p = e["path"].as_str().unwrap().to_string();
+                        if let Some(text) = e["content"].as_str() {
+                            let sha = blob_sha(text.as_bytes());
+                            g.blobs.insert(sha.clone(), text.as_bytes().to_vec());
+                            snap.insert(p, sha);
+                            continue;
+                        }
                         match e["sha"].as_str() {
                             Some(s) => {
                                 snap.insert(p, s.into());
@@ -3858,15 +3863,8 @@ mod proposals {
         })
         .await
         .unwrap();
-        let blob = t.sent("POST", "/repos/ann/team/git/blobs").await;
-        let text = String::from_utf8(
-            base64::Engine::decode(
-                &base64::engine::general_purpose::STANDARD,
-                blob[0]["content"].as_str().unwrap(),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let sent = t.sent("POST", "/repos/ann/team/git/trees").await;
+        let text = &super::tree_texts(&sent[0])[0];
         assert!(text.contains("\"proposalMode\": true"), "{text}");
         let t2 = T::new().await;
         let h2 = t2.group_with("h1", &[]).await;
@@ -3965,7 +3963,7 @@ mod copy_revert_history {
         assert_eq!(s, [("lint", false, false), ("same", true, true)]);
         assert_eq!(pv.agents[0].name, "reviewer.md");
         assert!(
-            t.sent("POST", "/repos/ann/crew/git/blobs").await.is_empty(),
+            t.sent("POST", "/repos/ann/crew/git/trees").await.is_empty(),
             "a preview writes nothing"
         );
 
@@ -3986,19 +3984,10 @@ mod copy_revert_history {
             }
         );
         let blobs: Vec<String> = t
-            .sent("POST", "/repos/ann/crew/git/blobs")
+            .sent("POST", "/repos/ann/crew/git/trees")
             .await
             .iter()
-            .map(|b| {
-                String::from_utf8(
-                    base64::Engine::decode(
-                        &base64::engine::general_purpose::STANDARD,
-                        b["content"].as_str().unwrap(),
-                    )
-                    .unwrap(),
-                )
-                .unwrap()
-            })
+            .flat_map(super::tree_texts)
             .collect();
         assert!(blobs.contains(&"lint\n".to_string()) && blobs.contains(&"review\n".to_string()));
         let md = blobs.iter().find(|b| b.starts_with("# Crew")).unwrap();
@@ -4076,7 +4065,7 @@ mod copy_revert_history {
             "{}",
             e.0
         );
-        assert!(t.sent("POST", "/repos/ann/crew/git/blobs").await.is_empty());
+        assert!(t.sent("POST", "/repos/ann/crew/git/trees").await.is_empty());
     }
 
     /// ann hosts `ann/team`; main is at `cc`, the commit `bb` (parent `aa`) touched the skill
@@ -4221,9 +4210,10 @@ mod copy_revert_history {
         );
 
         h.send(c("bb", false)).await.unwrap();
-        let blobs = t.sent("POST", "/repos/ann/team/git/blobs").await;
-        assert_eq!(blobs.len(), 1, "only the restored file is a blob");
-        let tree = &t.sent("POST", "/repos/ann/team/git/trees").await[0]["tree"];
+        let sent = t.sent("POST", "/repos/ann/team/git/trees").await;
+        let texts = super::tree_texts(&sent[0]);
+        assert_eq!(texts.len(), 1, "only the restored file has text");
+        let tree = &sent[0]["tree"];
         assert_eq!(tree[0]["path"], "agents/new.md");
         assert!(tree[0]["sha"].is_null(), "an added file is deleted");
         let m = t.sent("POST", "/repos/ann/team/git/commits").await;
