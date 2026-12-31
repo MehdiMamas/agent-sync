@@ -14,7 +14,7 @@
 #   secret   APPLE_API_ISSUER              App Store Connect API issuer id (notarization)
 #   secret   APPLE_API_KEY                 App Store Connect API key id
 #   secret   APPLE_API_KEY_P8              contents of AuthKey_<key id>.p8
-#   variable AGENT_SYNC_RELAY_URL         e.g. https://claude-sync-relay.vercel.app
+#   variable AGENT_SYNC_RELAY_URL         e.g. https://<project>.vercel.app
 #   variable AGENT_SYNC_GITHUB_CLIENT_ID  the OAuth app's public client ID
 # Without any of the APPLE_* secrets the macOS build is unsigned (the job summary says so);
 # with only some of them the job fails.

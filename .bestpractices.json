@@ -1,6 +1,6 @@
 {
   "description_good_status": "Met",
-  "description_good_justification": "README.md opens with what it does: share a Claude Code setup with a group of friends through one private GitHub repo. https://github.com/MehdiMamas/agent-sync#readme",
+  "description_good_justification": "README.md opens with what it does: keep a Claude Code setup the same on all your computers, and share the parts you choose with friends, through private GitHub repos. https://github.com/MehdiMamas/agent-sync#readme",
   "interact_status": "Met",
   "interact_justification": "README.md has Install and Use it sections, and CONTRIBUTING.md explains bug reports and contributions: https://github.com/MehdiMamas/agent-sync/blob/main/README.md and https://github.com/MehdiMamas/agent-sync/blob/main/CONTRIBUTING.md",
   "contribution_status": "Met",

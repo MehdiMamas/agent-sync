@@ -129,7 +129,7 @@ If you ever run it in CI instead, the runner must sign in with `CLAUDE_CODE_OAUT
 - The relay has no allowlist any more (see above), so "allowed" means "not in `BLOCKED_GITHUB_USERS`". A blocked login sees "isn't on the list yet. Ask the person who invited you."
 - If any of the three env vars is missing, the page says install sign-in is not configured.
 
-**Reusing the device-flow OAuth App.** The app's sign-in uses the device flow of a GitHub OAuth App; that App can be reused for the web flow. An OAuth App has one callback URL, and the device flow ignores it, so set **Authorization callback URL** to `https://claude-sync-relay.vercel.app/api/install/callback`. Generate a client secret on the App's page and put it in `GITHUB_OAUTH_CLIENT_SECRET`; `GITHUB_OAUTH_CLIENT_ID` is the App's client ID (the same one the app uses).
+**Reusing the device-flow OAuth App.** The app's sign-in uses the device flow of a GitHub OAuth App; that App can be reused for the web flow. An OAuth App has one callback URL, and the device flow ignores it, so set **Authorization callback URL** to `https://<project>.vercel.app/api/install/callback`. Generate a client secret on the App's page and put it in `GITHUB_OAUTH_CLIENT_SECRET`; `GITHUB_OAUTH_CLIENT_ID` is the App's client ID (the same one the app uses).
 
 ## Release assets
 
@@ -159,7 +159,7 @@ A darwin request first looks for `agent-sync_<version>_darwin_<arch>.app.tar.gz`
 | `GITHUB_OAUTH_CLIENT_ID` | for `/install` | Client ID of the GitHub OAuth App (see "Install page") |
 | `GITHUB_OAUTH_CLIENT_SECRET` | for `/install` | Its client secret. Used only to exchange the sign-in code |
 | `INSTALL_SESSION_SECRET` | for `/install` | Random string, 32+ bytes (`openssl rand -base64 48`), signs the 1-day session cookie |
-| `RELAY_PUBLIC_URL` | no | Public base URL used in `/api/update` download links, e.g. `https://claude-sync-relay.vercel.app`. Defaults to the request's origin |
+| `RELAY_PUBLIC_URL` | no | Public base URL used in `/api/update` download links, e.g. `https://<project>.vercel.app`. Defaults to the request's origin |
 
 ## The relay token (fine-grained PAT)
 
@@ -179,7 +179,7 @@ No response includes this token. Callers get only release data, a download redir
 From this folder (`relay/`), with `npm i -g vercel` and `vercel login` done once:
 
 ```sh
-vercel link                      # create the project, e.g. "claude-sync-relay", on the Hobby plan
+vercel link                      # create the project, e.g. "agent-sync-relay", on the Hobby plan
 vercel env add RELAY_GITHUB_TOKEN production   # paste the PAT when asked
 vercel env add RELEASES_REPO production        # MehdiMamas/agent-sync
 vercel env add RELAY_PUBLIC_URL production     # https://<project>.vercel.app

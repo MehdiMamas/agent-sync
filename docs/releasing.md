@@ -39,7 +39,7 @@ All of this is in place on `MehdiMamas/agent-sync`. The list is here for a new k
 
   A job in the environment sees both levels. Without any `APPLE_*` secret the macOS build is unsigned and the run's summary says so; with only some of them the macOS job fails.
 - Repository variables (Settings → Secrets and variables → Actions → Variables):
-  - `AGENT_SYNC_RELAY_URL`: the relay, e.g. `https://claude-sync-relay.vercel.app`
+  - `AGENT_SYNC_RELAY_URL`: the relay, e.g. `https://<project>.vercel.app`
   - `AGENT_SYNC_GITHUB_CLIENT_ID`: the OAuth app's client ID (public)
 - No self-hosted runners. The repo is public, so every workflow runs on GitHub-hosted runners.
 
