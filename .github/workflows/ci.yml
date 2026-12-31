@@ -48,6 +48,11 @@ jobs:
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
             libpipewire-0.3-dev libdbus-1-dev libgbm-dev libxcb1-dev libclang-dev
 
+      # Part of the Ubuntu runner image; users pipe install-cli.sh into bash.
+      - name: shellcheck
+        if: runner.os == 'Linux'
+        run: shellcheck scripts/*.sh
+
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.9.0

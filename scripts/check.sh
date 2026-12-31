@@ -2,7 +2,7 @@
 # Run every local check: Rust format, lint and tests, the relay's tests, the app UI build.
 # Exits non-zero if any check fails, after running all of them and printing a summary.
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 results=()
 failed=0
