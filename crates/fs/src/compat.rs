@@ -40,9 +40,9 @@ pub fn old_state(home: &Path) -> PathBuf {
 pub type Report = Vec<String>;
 
 /// First run after the rename: the state folder, the database name, the log names, the ssh
-/// peers file. Nothing happens to the state folder when `AGENT_SYNC_HOME` sets it (the person
-/// chose it). Run it before anything opens the state folder; the caller logs the report once
-/// logging is up.
+/// peers file. A state folder set by `AGENT_SYNC_HOME` stays where the person put it; only the
+/// files in it get their new names. Run it before anything opens the state folder; the caller
+/// logs the report once logging is up.
 ///
 /// `Err`: the old folder could not be moved. Then nothing may create or fill the new folder
 /// (the next start would see "both exist" and never move the data), so the caller stops and
@@ -52,6 +52,7 @@ pub fn migrate(home: &Home) -> Result<Report, String> {
     if home.state == default_state(&home.home) {
         migrate_state(&home.home, &home.state, &mut done)?;
     }
+    rename_files(&home.state, &mut done);
     migrate_ssh(&home.ssh, &mut done);
     Ok(done)
 }
@@ -82,6 +83,12 @@ fn migrate_state(home: &Path, new: &Path, done: &mut Report) -> Result<(), Strin
             }
         }
     }
+    Ok(())
+}
+
+/// The database and the logs in the state folder. Without this a folder that still has
+/// `claude-sync.db` would start with an empty database.
+fn rename_files(new: &Path, done: &mut Report) {
     if let Ok(logs) = std::fs::read_dir(new.join("logs")) {
         for f in logs.flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
@@ -100,7 +107,6 @@ fn migrate_state(home: &Path, new: &Path, done: &mut Report) -> Result<(), Strin
             done.push(format!("{} renamed", from.display()));
         }
     }
-    Ok(())
 }
 
 fn migrate_ssh(ssh: &Path, done: &mut Report) {
