@@ -490,7 +490,7 @@ impl Pass<'_> {
                 })
             };
             if let Err(e) = r {
-                self.note(&mut rep, Some(g.repo), "settings", e);
+                self.note(&mut rep, Some(g.repo), "settings-error", e);
             }
             let o = apply::load_owned(self.db, g.repo);
             for p in o.values.keys().chain(o.array_items.keys()) {

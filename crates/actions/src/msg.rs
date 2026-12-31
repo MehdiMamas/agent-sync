@@ -16,9 +16,7 @@ pub const LOCK_UNAVAILABLE: &str =
 pub const OFFLINE_PREFIX: &str = "network error";
 pub const RATE_LIMITED_PREFIX: &str = "GitHub limit reached";
 
-pub fn session_expired_for(login: &str) -> String {
-    format!("GitHub no longer accepts the sign-in of {login}, so syncing stopped. Sign in again to pick up where you left off; your groups and files on this computer are kept.")
-}
+pub const SIGN_IN_NEEDED: &str = "Sign in to GitHub to keep syncing";
 pub fn public_repo(repo: &str) -> String {
     format!("repo {repo} is public; Agent Sync only uses private repos")
 }

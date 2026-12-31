@@ -49,7 +49,7 @@ mkdir -p "$bin_dir"
 install -m 0755 "$tmp/agent-sync-cli" "$bin_dir/agent-sync-cli.new"
 mv -f "$bin_dir/agent-sync-cli.new" "$bin_dir/agent-sync-cli"
 echo "Installed $bin_dir/agent-sync-cli"
-# shortcut: a v2.2.4 install ran the old name (services and cron lines point at it); it gets the new program too. Drop in the release after next (agent-sync-data#2083 phase 5)
+# shortcut: a v2.2.7 install ran the old name (services and cron lines point at it); it gets the new program too. Drop in the release after next (agent-sync-data#2083 phase 5)
 if [ -e "$bin_dir/claude-sync-cli" ]; then
   install -m 0755 "$tmp/agent-sync-cli" "$bin_dir/claude-sync-cli.new"
   mv -f "$bin_dir/claude-sync-cli.new" "$bin_dir/claude-sync-cli"

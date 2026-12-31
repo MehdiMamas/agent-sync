@@ -22,7 +22,7 @@ use agent_sync_cli::Ctx;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -201,7 +201,15 @@ fn first_run_autostart(app: &AppHandle, h: &Handle) {
     });
 }
 
-/// v2.2.4 registered start-at-login as `claude-sync`. When it is on, register the new name
+/// Start at login, under the name `migrate_login_item` and the Windows uninstaller use.
+fn login_item<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri_plugin_autostart::Builder::new()
+        .app_name(agent_sync_fs::tasks::LOGIN_ITEM)
+        .args([BACKGROUND])
+        .build()
+}
+
+/// v2.2.7 registered start-at-login as `claude-sync`. When it is on, register the new name
 /// first, with this program's path as it is now, and only then remove the old one, so the login
 /// item is never lost. Runs at every start and changes nothing once the old entry is gone.
 /// After the bundle was renamed the new entry is written again so it never points at the old path.
@@ -230,7 +238,7 @@ fn migrate_login_item(h: &Handle) {
     let had_old = old.is_enabled().unwrap_or(false);
     if (had_old || std::env::var_os(BUNDLE_RENAMED).is_some()) && new.enable().is_ok() && had_old {
         match old.disable() {
-            Ok(()) => tracing::info!("migrated: start at login now runs as agent-sync"),
+            Ok(()) => tracing::info!("migrated: start at login now runs as Agent Sync"),
             Err(e) => tracing::warn!("cannot remove the old login item: {e}"),
         }
     }
@@ -240,7 +248,7 @@ fn migrate_login_item(h: &Handle) {
 /// folder and show it in the system's own dialog (best effort; unverified on Windows and Linux).
 fn tell_user(msg: &str) {
     eprintln!("agent-sync: {msg}");
-    let text = format!("agent-sync cannot start.\n\n{msg}\n");
+    let text = format!("Agent Sync cannot start.\n\n{msg}\n");
     if let Some(h) = std::env::home_dir() {
         let _ = std::fs::write(h.join("agent-sync-start-error.txt"), &text);
     }
@@ -271,8 +279,8 @@ const BUNDLE_RENAMED: &str = "AGENT_SYNC_BUNDLE_RENAMED";
 /// Where the program is after a rename whose restart failed (this process's own path is gone).
 const RENAMED_EXE: &str = "AGENT_SYNC_RENAMED_EXE";
 
-/// macOS: the updater fills the bundle it runs from, so after v2.2.4 updates itself the app is
-/// still `claude-sync.app`. Rename it to `agent-sync.app` (when that name is free and the folder
+/// macOS: the updater fills the bundle it runs from, so after v2.2.7 updates itself the app is
+/// still `claude-sync.app`. Rename it to `Agent Sync.app` (when that name is free and the folder
 /// allows it) and start again from there; a rename that cannot happen leaves everything as it is
 /// and is tried at the next start.
 #[cfg(target_os = "macos")]
@@ -343,7 +351,7 @@ fn link_cli() {
         return;
     };
     let dir = home.join(".local/bin");
-    // v2.2.4 linked `claude-sync`; that link goes (only a link to a program of that name).
+    // v2.2.7 linked `claude-sync`; that link goes (only a link to a program of that name).
     let old = dir.join("claude-sync");
     if std::fs::read_link(&old).is_ok_and(|t| t.file_name().is_some_and(|n| n == "claude-sync")) {
         let _ = std::fs::remove_file(&old);
@@ -365,7 +373,8 @@ fn start(app: &AppHandle, background: bool) -> Result<(), String> {
     let ctx = ctx();
     let home = std::env::home_dir().ok_or("cannot find the home directory")?;
     let state = agent_sync_fs::Home::from_env(&home).state;
-    let env = agent_sync_cli::env(&ctx)?;
+    let mut env = agent_sync_cli::env(&ctx)?;
+    env.gh = Some(std::sync::Arc::new(agent_sync_cli::token::gh_token));
     let h = tauri::async_runtime::block_on(agent_sync_actions::spawn(env, Duration::from_secs(1)))
         .map_err(|e| e.0)?;
     // The hand-over from a v1 daemon ran when the core opened; a live v2 daemon that holds the
@@ -406,7 +415,7 @@ fn main() {
     rename_bundle();
     let background = args.iter().any(|a| a == BACKGROUND);
     // before anything opens the state folder: the rename from claude-sync moves it
-    // The v2.2.4 updater restarts the app while the old process may still hold the old folder
+    // The v2.2.7 updater restarts the app while the old process may still hold the old folder
     // for a moment: wait for it to go (at most 10 s) before the move is refused.
     if let Some(h) = std::env::home_dir() {
         let old = agent_sync_fs::compat::old_state(&h);
@@ -446,10 +455,7 @@ fn main() {
                 window::open(app, None);
             }
         }))
-        .plugin(tauri_plugin_autostart::init(
-            MacosLauncher::LaunchAgent,
-            Some(vec![BACKGROUND]),
-        ))
+        .plugin(login_item())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())

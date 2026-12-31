@@ -18,7 +18,7 @@ export const ARCHES = ["x86_64", "aarch64"] as const;
 export type Target = (typeof TARGETS)[number];
 export type Arch = (typeof ARCHES)[number];
 
-// Releases up to v2.2.4 are named claude-sync_...; they are still found, after the new names.
+// Releases up to v2.2.7 are named claude-sync_...; they are still found, after the new names.
 const PREFIXES = ["agent-sync", "claude-sync"] as const;
 
 export function bundleNames(version: string, target: Target, arch: Arch): string[] {

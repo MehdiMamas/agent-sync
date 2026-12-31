@@ -1,4 +1,4 @@
-//! The rename from claude-sync (agent-sync-data#2083): old env names, and the first-run move.
+//! The rename from claude-sync: old env names, and the first-run move.
 use agent_sync_fs::compat::{bundle_rename, env_var, in_bundle, migrate};
 use agent_sync_fs::Home;
 use std::path::Path;
@@ -142,14 +142,14 @@ fn an_updated_mac_bundle_still_called_claude_sync_app_gets_the_new_name() {
     let exe = Path::new("/Applications/claude-sync.app/Contents/MacOS/agent-sync");
     let (old, new) = bundle_rename(exe, |_| false).unwrap();
     assert_eq!(old, Path::new("/Applications/claude-sync.app"));
-    assert_eq!(new, Path::new("/Applications/agent-sync.app"));
+    assert_eq!(new, Path::new("/Applications/Agent Sync.app"));
     assert_eq!(
         in_bundle(exe, &old, &new),
-        Path::new("/Applications/agent-sync.app/Contents/MacOS/agent-sync")
+        Path::new("/Applications/Agent Sync.app/Contents/MacOS/agent-sync")
     );
     // already renamed, or the new name is taken, or not a bundle: nothing to do
-    assert!(bundle_rename(exe, |p| p.ends_with("agent-sync.app")).is_none());
-    let ok = Path::new("/Applications/agent-sync.app/Contents/MacOS/agent-sync");
+    assert!(bundle_rename(exe, |p| p.ends_with("Agent Sync.app")).is_none());
+    let ok = Path::new("/Applications/Agent Sync.app/Contents/MacOS/agent-sync");
     assert!(bundle_rename(ok, |_| false).is_none());
     assert!(bundle_rename(Path::new("/usr/local/bin/claude-sync"), |_| false).is_none());
 }

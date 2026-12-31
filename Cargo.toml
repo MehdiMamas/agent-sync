@@ -3,10 +3,10 @@ resolver = "2"
 members = ["crates/cli", "crates/engine", "crates/github", "crates/store", "crates/fs", "crates/actions", "app/src-tauri"]
 
 [workspace.package]
-version = "2.2.4"
+version = "2.3.0"
 edition = "2021"
 license = "MIT"
-authors = ["El Mehdi Mamas <mehdimamasxd@gmail.com>"]
+authors = ["El Mehdi Mamas <46635765+MehdiMamas@users.noreply.github.com>"]
 
 [workspace.dependencies]
 thiserror = "2"

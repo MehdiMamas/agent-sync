@@ -213,7 +213,7 @@ try {
   Native 'tauri build'
 
   $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root 'target' }
-  $built = Join-Path $targetDir "release/bundle/nsis/agent-sync_${Version}_x64-setup.exe"
+  $built = Join-Path $targetDir "release/bundle/nsis/Agent Sync_${Version}_x64-setup.exe"
   foreach ($p in $built, "$built.sig") {
     if (-not (Test-Path -LiteralPath $p)) { throw "the build did not produce $p" }
   }

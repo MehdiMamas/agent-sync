@@ -80,7 +80,7 @@ pub trait Procs: Send + Sync {
     /// SIGTERM on Unix, `TerminateProcess` on Windows.
     fn terminate(&self, pid: u32) -> bool;
     /// The daemon's systemd user unit is installed (`agent-sync-daemon.service`, or the
-    /// `claude-sync.service` of v2.2.4 and older). Never `agent-sync.service`: that name is the
+    /// `claude-sync.service` of v2.2.7 and older). Never `agent-sync.service`: that name is the
     /// script runner's.
     fn unit_installed(&self) -> bool;
     /// `systemctl --user restart <that unit>`.

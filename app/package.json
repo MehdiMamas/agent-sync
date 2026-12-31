@@ -1,13 +1,13 @@
 {
   "name": "agent-sync-app",
   "private": true,
-  "version": "2.2.4",
+  "version": "2.3.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "tauri": "tauri"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.6"
+    "@tauri-apps/cli": "2.13.0"
   }
 }

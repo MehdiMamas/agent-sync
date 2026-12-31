@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "agent-sync",
+  "productName": "Agent Sync",
   "mainBinaryName": "agent-sync",
   "identifier": "com.mehdimamas.agentsync",
   "build": {
@@ -22,7 +22,7 @@
     "createUpdaterArtifacts": true,
     "publisher": "El Mehdi Mamas",
     "copyright": "El Mehdi Mamas",
-    "shortDescription": "Sync Claude Code settings with friends",
+    "shortDescription": "Your Claude Code setup, the same on all your computers",
     "category": "DeveloperTool",
     "icon": [
       "icons/32x32.png",
@@ -34,6 +34,9 @@
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": { "installMode": "currentUser", "installerHooks": "./windows/hooks.nsh" }
+    },
+    "linux": {
+      "deb": { "provides": ["claude-sync"], "conflicts": ["claude-sync"], "replaces": ["claude-sync"] }
     },
     "macOS": { "minimumSystemVersion": "11.0" }
   },

@@ -1,7 +1,7 @@
 {
   "name": "agent-sync-ui",
   "private": true,
-  "version": "2.2.4",
+  "version": "2.3.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -24,10 +24,10 @@
     "@types/node": "^22.20.7",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^5.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "5.1.2",
     "typescript": "~7.0.2",
-    "vite": "8.3.8",
+    "vite": "8.4.1",
     "vitest": "^5.1.2"
   }
 }

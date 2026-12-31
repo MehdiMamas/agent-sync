@@ -133,7 +133,7 @@ fn replace(archive: &[u8], name: &str, work: &Path, exe: &Path) -> Result<(), St
     if !new.is_file() {
         return Err(format!("the archive has no {bin}; nothing was changed"));
     }
-    // A copy still named `claude-sync-cli` (v2.2.4, or an update through the old asset name) gets
+    // A copy still named `claude-sync-cli` (v2.2.7, or an update through the old asset name) gets
     // the new program under both names, so a service or cron line that runs the old name keeps
     // working. The new name goes first: if it fails, the running program is untouched.
     let own = exe.with_file_name(bin);

@@ -129,11 +129,11 @@ jobs:
           ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.9.0
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -239,7 +239,7 @@ jobs:
         if: matrix.platform == 'macos' && steps.signing.outputs.signed == 'true'
         run: |
           set -euo pipefail
-          app=target/universal-apple-darwin/release/bundle/macos/agent-sync.app
+          app="target/universal-apple-darwin/release/bundle/macos/Agent Sync.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"
@@ -255,24 +255,24 @@ jobs:
             windows)
               out=target/release/bundle/nsis
               base="agent-sync_${VERSION}_windows_x86_64-setup.exe"
-              cp "$out/agent-sync_${VERSION}_x64-setup.exe" "$stage/$base"
-              cp "$out/agent-sync_${VERSION}_x64-setup.exe.sig" "$stage/$base.sig"
+              cp "$out/Agent Sync_${VERSION}_x64-setup.exe" "$stage/$base"
+              cp "$out/Agent Sync_${VERSION}_x64-setup.exe.sig" "$stage/$base.sig"
               node scripts/verify-updater-sig.mjs "$stage/$base" "$stage/$base.sig"
               ;;
             macos)
               out=target/universal-apple-darwin/release/bundle
               base="agent-sync_${VERSION}_darwin_universal"
-              cp "$out/macos/agent-sync.app.tar.gz" "$stage/$base.app.tar.gz"
-              cp "$out/macos/agent-sync.app.tar.gz.sig" "$stage/$base.app.tar.gz.sig"
-              cp "$out/dmg/agent-sync_${VERSION}_universal.dmg" "$stage/$base.dmg"
+              cp "$out/macos/Agent Sync.app.tar.gz" "$stage/$base.app.tar.gz"
+              cp "$out/macos/Agent Sync.app.tar.gz.sig" "$stage/$base.app.tar.gz.sig"
+              cp "$out/dmg/Agent Sync_${VERSION}_universal.dmg" "$stage/$base.dmg"
               node scripts/verify-updater-sig.mjs "$stage/$base.app.tar.gz" "$stage/$base.app.tar.gz.sig"
               ;;
             linux)
               out=target/release/bundle
               base="agent-sync_${VERSION}_linux_x86_64"
-              cp "$out/appimage/agent-sync_${VERSION}_amd64.AppImage" "$stage/$base.AppImage"
-              cp "$out/appimage/agent-sync_${VERSION}_amd64.AppImage.sig" "$stage/$base.AppImage.sig"
-              cp "$out/deb/agent-sync_${VERSION}_amd64.deb" "$stage/$base.deb"
+              cp "$out/appimage/Agent Sync_${VERSION}_amd64.AppImage" "$stage/$base.AppImage"
+              cp "$out/appimage/Agent Sync_${VERSION}_amd64.AppImage.sig" "$stage/$base.AppImage.sig"
+              cp "$out/deb/Agent Sync_${VERSION}_amd64.deb" "$stage/$base.deb"
               node scripts/verify-updater-sig.mjs "$stage/$base.AppImage" "$stage/$base.AppImage.sig"
               ;;
           esac
@@ -326,11 +326,11 @@ jobs:
           ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.9.0
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -361,8 +361,8 @@ jobs:
           esac
           checksum() { (cd "$stage" && if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi > "$1.sha256"); }
           checksum "$name"
-          # shortcut: bridge for v2.2.4 installs, drop in the release after next (agent-sync-data#2083 phase 5)
-          # A v2.2.4 `update` downloads claude-sync-cli-<target>.* and unpacks a member named
+          # shortcut: bridge for v2.2.7 installs, drop in the release after next
+          # A v2.2.7 `update` downloads claude-sync-cli-<target>.* and unpacks a member named
           # claude-sync-cli, so the same program is also packed under the old names. The archive
           # differs from the new one only in that member name; the program inside is the same.
           bridge=$(mktemp -d)
@@ -456,6 +456,6 @@ jobs:
             notes=(--generate-notes)
             if [ -f "docs/release-notes/$VERSION.md" ]; then notes=(--notes-file "docs/release-notes/$VERSION.md"); fi
             gh release create "v$VERSION" "${files[@]}" --prerelease --target "$COMMIT" \
-              --title "agent-sync $VERSION" "${notes[@]}"
+              --title "Agent Sync $VERSION" "${notes[@]}"
           fi
           echo "Pre-release v$VERSION is ready: try it, then mark it latest (docs/releasing.md)." >> "$GITHUB_STEP_SUMMARY"

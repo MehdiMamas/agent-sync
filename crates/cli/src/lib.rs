@@ -85,11 +85,11 @@ fn named(text: &str, ctx: &Ctx) -> String {
     text.replace("agent-sync-cli", ctx.name)
 }
 
-/// First run after the rename from claude-sync (agent-sync-data#2083): move the old state
+/// First run after the rename from claude-sync: move the old state
 /// folder and ssh file to the new names. Call it before anything opens the state folder. The
 /// lines say what changed (empty when nothing did); a second call changes nothing.
 ///
-/// `Err` when the move cannot happen now: a program still runs from the old folder (a v2.2.4
+/// `Err` when the move cannot happen now: a program still runs from the old folder (a v2.2.7
 /// daemon or app), or the move failed. Nothing is created in the new folder then, so the next
 /// start tries again.
 pub fn migrate_files(home: Option<PathBuf>) -> Result<Vec<String>, String> {

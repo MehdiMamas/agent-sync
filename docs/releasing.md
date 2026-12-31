@@ -118,6 +118,6 @@ node dev/local.ts ..\dist\release\0.2.0 --current 0.1.0
 
 It does what the app does (`GET /api/update`, then the download through `/api/download/<id>`) and checks that the signature and the downloaded bytes match the staged files. `relay/test/e2e.test.ts` runs the same path in `pnpm test`.
 
-## Rename bridge (agent-sync-data#2083)
+## Rename bridge
 
-The assets are named `agent-sync-*`. For v2.2.4 installs, whose `update` asks for `claude-sync-cli-<target>.*` and unpacks a member called `claude-sync-cli`, the release workflow also uploads each command-line archive (with its `.sha256` and `.sig`) under the old name, holding the same program under the old member name. Their app updates read `latest.json`, which already points at the new file names. Drop the bridge in the release after next (phase 5 of the issue).
+The assets are named `agent-sync-*`. For v2.2.7 installs, whose `update` asks for `claude-sync-cli-<target>.*` and unpacks a member called `claude-sync-cli`, the release workflow also uploads each command-line archive (with its `.sha256` and `.sig`) under the old name, holding the same program under the old member name. Their app updates read `latest.json`, which already points at the new file names. Drop the bridge in the release after next.

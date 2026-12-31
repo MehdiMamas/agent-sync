@@ -101,17 +101,13 @@ pub(crate) fn env_in_dev(ctx: &Ctx, dev: bool) -> Result<Env, Fail> {
         } else {
             agent_sync_actions::handover::system()
         },
-        runner: if ctx.home.is_some() {
-            Arc::new(agent_sync_actions::runner::NoRunner)
-        } else {
-            agent_sync_actions::runner::system()
-        },
         // dev-home.sh sets it: a test home never joins the person's real personal repo
         no_auto_personal: agent_sync_fs::compat::env_var(
             "AGENT_SYNC_NO_AUTO_PERSONAL",
             "CLAUDE_SYNC_NO_AUTO_PERSONAL",
         )
         .is_some(),
+        gh: None,
     })
 }
 
@@ -213,7 +209,7 @@ pub(crate) fn execute(ctx: &Ctx, cmd: Cmd) -> Res {
         Cmd::Packs { cmd, group } => packs(ctx, cmd.unwrap_or(PacksCmd::List), group),
         Cmd::Review { cmd } => review(ctx, cmd),
         Cmd::Daemon => {
-            // Before the lock: a daemon that runs in the v2.2.4 unit hands over to the new one.
+            // Before the lock: a daemon that runs in the v2.2.7 unit hands over to the new one.
             // Real runs only (tests pass a home): never touch the user's systemd from a test.
             if ctx.home.is_none() {
                 if let Ok(exe) = std::env::current_exe() {
@@ -434,7 +430,6 @@ fn sync(ctx: &Ctx) -> Res {
     let Event::Synced { files, failed, .. } = core.handle(Command::SyncNow)? else {
         return Err("the sync produced no report".into());
     };
-    core.runner_settle();
     let s = core.snapshot();
     let mut text = String::new();
     for g in &s.groups {

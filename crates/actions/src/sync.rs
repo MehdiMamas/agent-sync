@@ -36,7 +36,6 @@ impl Core {
         let r = self.run_pass();
         self.jobs_after_pass();
         self.plugins_after_pass();
-        self.migrate_to_runner();
         self.syncing = false;
         self.note_expired();
         self.drop_lost_groups();
@@ -44,7 +43,7 @@ impl Core {
     }
 
     pub(crate) fn run_pass(&self) -> Result<Event> {
-        self.runner_heal();
+        self.script_heal();
         let c = self.choices();
         let recs = self.db.groups()?;
         let remotes = recs
@@ -193,7 +192,7 @@ impl Core {
         for repo in lost {
             if self.leave(&repo).is_ok() {
                 let _ = self.db.add_notification(
-                    "group",
+                    "group-error",
                     &msg::access_gone(&repo),
                     Some(&repo),
                     self.now(),

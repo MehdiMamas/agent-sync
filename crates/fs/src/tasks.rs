@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The start-at-login entry (macOS LaunchAgent label, Windows Run value, Linux autostart name).
-pub const LOGIN_ITEM: &str = "agent-sync";
+/// The same as `productName`: the Windows uninstaller removes the Run value of that name.
+pub const LOGIN_ITEM: &str = "Agent Sync";
 pub const TASK_FOLDER: &str = "\\agent-sync\\";
 pub const LAUNCHD_PREFIX: &str = "dev.agent-sync.job.";
 pub const SYSTEMD_PREFIX: &str = "agent-sync-job-";
@@ -23,7 +24,7 @@ const NEW: Names = Names {
     launchd: LAUNCHD_PREFIX,
     systemd: SYSTEMD_PREFIX,
 };
-/// What v2.2.4 registered: a re-register or an unregister removes the old task, so a job never
+/// What v2.2.7 registered: a re-register or an unregister removes the old task, so a job never
 /// runs twice after the rename.
 const OLD: Names = Names {
     folder: "\\claude-sync\\",

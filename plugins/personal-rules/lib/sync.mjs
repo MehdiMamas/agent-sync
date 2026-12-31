@@ -37,7 +37,7 @@ export const isClone = dir => gitRoot(dir) !== null
 
 export const readme = login => `# personal rules
 
-Private personal rules of ${login}, kept by the personal-rules mod (agent-sync-data). Cloned to \`~/.claude/personal-state\`.
+Private personal rules of ${login}, kept by the personal-rules mod. Cloned to \`~/.claude/personal-state\`.
 
 - \`memory/\` : free notes
 - \`projects/<repoId>-<owner>__<name>/rules.md\` : rules for one GitHub repo

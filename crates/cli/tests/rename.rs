@@ -1,4 +1,4 @@
-//! The rename from claude-sync (agent-sync-data#2083) as a person meets it: the first start after
+//! The rename from claude-sync as a person meets it: the first start after
 //! the update, on a temp home.
 use agent_sync_cli::{run_status, Ctx};
 use agent_sync_github::secrets::{self, SecretStore, Tokens};
@@ -124,7 +124,7 @@ fn a_failed_move_creates_nothing_new_and_the_next_start_moves_the_data() {
     assert!(!home.join(".claude-sync").exists());
 }
 
-/// A v2.2.4 daemon still runs from the old folder: nothing moves, nothing is created, the
+/// A v2.2.7 daemon still runs from the old folder: nothing moves, nothing is created, the
 /// error names the process, and the move happens once it is gone.
 #[test]
 fn a_live_daemon_in_the_old_folder_stops_the_move() {

@@ -7,9 +7,9 @@ const RULE_SKILLS = new Set(['group-memory', 'personal-rule', 'personal-rules:pe
 const RULE_NAMES = /(^|\/)(CLAUDE|AGENTS|rules)\.md$/
 const slash = (p: string) => p.split(String.fromCharCode(92)).join('/')
 
-// True when the origin URL is MehdiMamas/(claude|agent)-sync-data or MehdiMamas/(claude|agent)-sync.
+// True when the origin URL is a group repo under its default name, or the app's own repo, of any owner.
 export function isRulesRemote(url: string): boolean {
-  return /github\.com[:/]MehdiMamas\/(claude|agent)-sync(-data)?(\.git)?\/?\s*$/i.test(url.trim())
+  return /github\.com[:/][^/]+\/(claude|agent)-sync(-data)?(\.git)?\/?\s*$/i.test(url.trim())
 }
 
 // The rules-repo checkout path when <home>/Projects/agent-sync-data exists with a rules origin, else undefined (the guard then does not apply).

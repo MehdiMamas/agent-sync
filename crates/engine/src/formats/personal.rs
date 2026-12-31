@@ -9,7 +9,7 @@ pub const REPO: &str = "agent-sync-personal";
 /// The name before the rename to Agent Sync; an existing repo keeps working under it.
 pub const OLD_REPO: &str = "claude-sync-personal";
 pub const FILE: &str = "agent-sync-personal.json";
-/// What v2.2.4 wrote: a repo that has it (and no new file) is still a personal repo.
+/// What v2.2.7 wrote: a repo that has it (and no new file) is still a personal repo.
 pub const OLD_FILE: &str = "claude-sync-personal.json";
 
 /// The marker among a repo's files: the new name, else the old one.

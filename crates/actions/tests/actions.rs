@@ -37,7 +37,7 @@ struct T {
     no_auto: std::sync::atomic::AtomicBool,
     /// Served commits have no GitHub account behind the author (only a git name).
     anon: std::sync::atomic::AtomicBool,
-    /// Serve the group file under its v2.2.4 name.
+    /// Serve the group file under its v2.2.7 name.
     old_marker: std::sync::atomic::AtomicBool,
 }
 
@@ -76,8 +76,8 @@ impl T {
             now: Arc::new(move || clock.load(Ordering::SeqCst)),
             device: format!("ann@{}", self.device),
             procs: Arc::new(agent_sync_actions::handover::NoProcs),
-            runner: Arc::new(agent_sync_actions::runner::NoRunner),
             no_auto_personal: self.no_auto.load(Ordering::SeqCst),
+            gh: None,
         }
     }
     async fn mock(&self, verb: &str, p: &str, status: u16, body: serde_json::Value) {
@@ -580,9 +580,239 @@ async fn invitations_and_pause_and_a_401_stops_the_loop() {
     h.send(Command::WindowOpened).await.unwrap();
     let s = h.snapshot();
     assert_eq!(s.session_expired.as_deref(), Some("ann"));
-    assert!(s.notifications.iter().any(|n| n
-        .text
-        .contains("GitHub no longer accepts the sign-in of ann")));
+    let signin: Vec<_> = s
+        .notifications
+        .iter()
+        .filter(|n| n.kind == "signin")
+        .collect();
+    assert_eq!(signin.len(), 1);
+    assert_eq!(signin[0].text, "Sign in to GitHub to keep syncing");
+    assert!(!signin[0].read);
+}
+
+/// An env whose `gh` answers `token` and counts how often it was asked.
+fn with_gh(t: &T, token: Option<&'static str>) -> (Env, Arc<std::sync::atomic::AtomicUsize>) {
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let a = asked.clone();
+    let mut env = t.env("cid");
+    env.gh = Some(Arc::new(move || {
+        a.fetch_add(1, Ordering::SeqCst);
+        token.map(String::from)
+    }));
+    (env, asked)
+}
+
+/// A home that was signed in as `last` (and has one group) before its keychain was emptied.
+fn seed(t: &T, last: Option<&str>, group: bool) {
+    use agent_sync_engine::traits::Store;
+    let state = agent_sync_fs::Home::under(t.dir.path()).state;
+    std::fs::create_dir_all(&state).unwrap();
+    let db = agent_sync_store::Db::open(&state.join("agent-sync.db")).unwrap();
+    if group {
+        db.add_group("zed/team", false).unwrap();
+    }
+    if let Some(l) = last {
+        Store::write(&db, "last-login", l.as_bytes()).unwrap();
+    }
+}
+
+/// Wait until the background loop has run whole passes that began after this call. A fixed sleep
+/// is too short on a busy computer. Needs a loop with a short tick.
+async fn settle(h: &Handle) {
+    let mut seen = h.watch();
+    // The loop publishes its state after every pass, but also inside a pass and when the file
+    // watcher wakes it. Several rounds, so one of those never counts as the pass waited for.
+    for _ in 0..3 {
+        // the loop runs one thing at a time: a reply means whatever ran before is finished
+        h.send(Command::SignInCancel).await.unwrap();
+        seen.borrow_and_update();
+        tokio::time::timeout(Duration::from_secs(30), seen.changed())
+            .await
+            .expect("the loop ran no pass")
+            .unwrap();
+    }
+    h.send(Command::SignInCancel).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_emptied_keychain_is_refilled_from_gh_with_no_notice() {
+    let t = T::new().await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    seed(&t, Some("ann"), false);
+    let (env, asked) = with_gh(&t, Some("ghtok"));
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    settle(&h).await;
+    let s = h.snapshot();
+    assert_eq!(s.login.as_deref(), Some("ann"));
+    assert!(s.notifications.is_empty(), "{:?}", s.notifications);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert!(t.secrets.get("ann").unwrap().is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gh_account_that_is_not_the_last_one_is_not_taken_and_groups_stay() {
+    let t = T::new().await;
+    t.mock("GET", "/user", 200, json!({"login": "bob", "id": 2}))
+        .await;
+    seed(&t, Some("ann"), true);
+    let (env, asked) = with_gh(&t, Some("ghtok"));
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    settle(&h).await;
+    let s = h.snapshot();
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert!(s.login.is_none());
+    assert!(t.secrets.get("bob").unwrap().is_none());
+    assert_eq!(s.groups.len(), 1, "no group was left");
+    assert_eq!(
+        s.notifications
+            .iter()
+            .filter(|n| n.kind == "signin")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_no_last_login_gh_is_never_asked() {
+    // a fresh install, or one from before this version: a missing record is no permission
+    let t = T::new().await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    seed(&t, None, true);
+    let (env, asked) = with_gh(&t, Some("ghtok"));
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    t.clock.fetch_add(3600, Ordering::SeqCst);
+    settle(&h).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    let s = h.snapshot();
+    assert!(s.login.is_none());
+    assert!(s.notifications.is_empty(), "{:?}", s.notifications);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_signing_out_on_purpose_gh_is_never_asked() {
+    let t = T::new().await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    t.secrets
+        .set("ann", &agent_sync_github::Tokens::plain("tok").to_secret())
+        .unwrap();
+    t.secrets.set("@current", "ann").unwrap();
+    let (env, asked) = with_gh(&t, Some("ghtok"));
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    h.send(Command::SignOut).await.unwrap();
+    t.clock.fetch_add(3600, Ordering::SeqCst);
+    settle(&h).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    let s = h.snapshot();
+    assert!(s.login.is_none());
+    assert!(s.notifications.is_empty(), "{:?}", s.notifications);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_sign_in_that_gh_cannot_fix_raises_one_notice_and_backs_off() {
+    let t = T::new().await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    seed(&t, Some("ann"), true);
+    let (env, asked) = with_gh(&t, None);
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    settle(&h).await;
+    let n = || asked.load(Ordering::SeqCst);
+    assert_eq!(n(), 1);
+    let s = h.snapshot();
+    let sign: Vec<_> = s
+        .notifications
+        .iter()
+        .filter(|n| n.kind == "signin")
+        .collect();
+    assert_eq!((s.notifications.len(), sign.len()), (1, 1));
+    assert!(!sign[0].read);
+    // 1 min after the first miss, 5 min after the second, then 30 min
+    for (secs, want) in [(30, 1), (31, 2), (200, 2), (100, 3), (1700, 3), (100, 4)] {
+        t.clock.fetch_add(secs, Ordering::SeqCst);
+        settle(&h).await;
+        assert_eq!(n(), want, "after +{secs} s");
+    }
+    assert_eq!(h.snapshot().notifications.len(), 1, "still one notice");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_sign_in_clears_the_gh_backoff_of_an_old_outage() {
+    let t = T::new().await;
+    t.mock("POST", "/login/device/code", 200, json!({"device_code": "d", "user_code": "WXYZ", "verification_uri": "u", "expires_in": 900, "interval": 1})).await;
+    t.mock(
+        "POST",
+        "/login/oauth/access_token",
+        200,
+        json!({"access_token": "tok", "token_type": "bearer"}),
+    )
+    .await;
+    t.mock("GET", "/user", 200, json!({"login": "ann", "id": 1}))
+        .await;
+    seed(&t, Some("ann"), false);
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let a = asked.clone();
+    let mut env = t.env("cid");
+    env.gh = Some(Arc::new(move || {
+        // gh is down for the first three asks
+        (a.fetch_add(1, Ordering::SeqCst) >= 3).then(|| "ghtok".to_string())
+    }));
+    let h = spawn_with(env, Duration::from_millis(20), None)
+        .await
+        .unwrap();
+    settle(&h).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    for secs in [61, 301] {
+        t.clock.fetch_add(secs, Ordering::SeqCst);
+        settle(&h).await;
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 3); // three misses: now a 30 min wait
+    h.send(Command::SignInStart { app: false }).await.unwrap();
+    for _ in 0..60 {
+        if h.snapshot().login.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(h.snapshot().login.is_some());
+    // GitHub refuses the token 28 min later: gh is asked now, not after the old 30 min wait
+    t.server.reset().await;
+    t.mock(
+        "GET",
+        "/user/repository_invitations",
+        401,
+        json!({"message": "Bad credentials"}),
+    )
+    .await;
+    for (tok, code) in [("tok", 401), ("ghtok", 200)] {
+        Mock::given(method("GET"))
+            .and(path("/user"))
+            .and(wiremock::matchers::header(
+                "authorization",
+                format!("Bearer {tok}").as_str(),
+            ))
+            .respond_with(
+                ResponseTemplate::new(code).set_body_json(json!({"login": "ann", "id": 1})),
+            )
+            .mount(&t.server)
+            .await;
+    }
+    t.clock.fetch_add(1700, Ordering::SeqCst);
+    h.send(Command::WindowOpened).await.unwrap();
+    settle(&h).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 4);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2750,7 +2980,7 @@ mod personal {
         /// Move the clock and let the background tick run a pass.
         async fn later(&self, secs: i64) {
             self.t.clock.fetch_add(secs, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            super::settle(&self.h).await;
         }
     }
 
@@ -4319,7 +4549,7 @@ mod feedback {
         h.send(Command::RetryFeedback).await.unwrap();
         assert_eq!(posts(&t).await.len(), 1, "sent once, the queue is empty");
         let s = h.snapshot();
-        assert_eq!(s.unread, 1);
+        assert_eq!(s.unread, 0, "a filed report is quiet");
         assert_eq!(s.notifications[0].text, "\"Slow\" was filed as #9.");
         h.send(Command::RetryFeedback).await.unwrap();
         assert_eq!(posts(&t).await.len(), 1);
@@ -4912,6 +5142,8 @@ mod plugins {
             )]
         );
 
+        assert_eq!(h.snapshot().unread, 0, "a plugins notice is quiet");
+
         // Retry runs it now; the install works this time and only the cap problem is left
         std::fs::remove_file(t.dir.path().join("fail")).unwrap();
         h.send(Command::PluginsRetry {
@@ -5180,7 +5412,7 @@ async fn a_renewed_sign_in_is_saved_and_refreshed_once() {
         .unwrap();
     t.clock.fetch_add(3600, Ordering::SeqCst);
     h.send(Command::WindowOpened).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    settle(&h).await;
     let posts = t
         .server
         .received_requests()

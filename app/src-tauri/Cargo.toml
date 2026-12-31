@@ -21,7 +21,7 @@ agent-sync-github = { path = "../../crates/github" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
-# the same version the plugin uses; names the v2.2.4 login item so it can be removed
+# the same version the plugin uses; names the v2.2.7 login item so it can be removed
 auto-launch = "0.6"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
@@ -30,9 +30,9 @@ tracing.workspace = true
 tokio.workspace = true
 # Used by the code tauri::generate_context! expands to.
 serde_json.workspace = true
-xcap = "0.9"
+xcap = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-base64 = "0.22"
+base64 = "0.23"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

@@ -1,4 +1,4 @@
-//! The move of the v2.2.4 systemd unit and crontab lines, against fake `systemctl`, `crontab`
+//! The move of the v2.2.7 systemd unit and crontab lines, against fake `systemctl`, `crontab`
 //! and `loginctl` programs on PATH. One test function, because it sets process-wide variables.
 #![cfg(unix)]
 

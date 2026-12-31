@@ -1,4 +1,4 @@
-//! The rename from claude-sync to agent-sync (MehdiMamas/agent-sync-data#2083): the old
+//! The rename from claude-sync to agent-sync: the old
 //! environment variable names still work, and `migrate` moves an old install to the new names
 //! on first run, once and without losing anything. Every step checks before it acts, so a
 //! second run changes nothing, and a step that fails is left for the next start.
@@ -25,7 +25,7 @@ pub fn env_var(new: &'static str, old: &'static str) -> Option<OsString> {
     Some(v)
 }
 
-/// Where v2.2.4 kept its state: `~/.claude-sync`, or `~/.claude-sync/app` when
+/// Where v2.2.7 kept its state: `~/.claude-sync`, or `~/.claude-sync/app` when
 /// `~/.claude-sync/.git` exists (a v0 clone that could not be moved).
 pub fn old_state(home: &Path) -> PathBuf {
     let dir = home.join(".claude-sync");
@@ -188,12 +188,12 @@ fn same_tree(a: &Path, b: &Path) -> std::io::Result<()> {
 
 /// macOS: an updated bundle stays at `.../claude-sync.app` (the updater extracts into the
 /// existing path). `Some((old bundle, new bundle))` when `exe` runs from a bundle called
-/// `claude-sync.app` and `agent-sync.app` is not beside it yet.
+/// `claude-sync.app` and `Agent Sync.app` is not beside it yet.
 pub fn bundle_rename(exe: &Path, exists: impl Fn(&Path) -> bool) -> Option<(PathBuf, PathBuf)> {
     let old = exe
         .ancestors()
         .find(|a| a.file_name().is_some_and(|n| n == "claude-sync.app"))?;
-    let new = old.with_file_name("agent-sync.app");
+    let new = old.with_file_name("Agent Sync.app");
     (!exists(&new)).then(|| (old.to_path_buf(), new))
 }
 

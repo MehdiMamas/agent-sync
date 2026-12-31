@@ -14,7 +14,7 @@ pub const UNIT: &str = "agent-sync-daemon.service";
 pub const UNIT_MARK: &str = "# managed by agent-sync";
 /// Ends every crontab line this program owns.
 pub const CRON_MARK: &str = "# agent-sync";
-/// What v2.2.4 installed: still recognised, so `install` replaces it and `remove` removes it.
+/// What v2.2.7 installed: still recognised, so `install` replaces it and `remove` removes it.
 pub const OLD_UNIT: &str = "claude-sync.service";
 pub const OLD_CRON_MARK: &str = "# claude-sync";
 
@@ -100,7 +100,7 @@ fn unit_path(name: &str) -> Result<PathBuf, String> {
     Ok(base.join("systemd/user").join(name))
 }
 
-/// Which unit file is in `dir` (the user unit folder): ours, else the one v2.2.4 installed.
+/// Which unit file is in `dir` (the user unit folder): ours, else the one v2.2.7 installed.
 fn unit_in(dir: &Path) -> Option<&'static str> {
     [UNIT, OLD_UNIT].into_iter().find(|n| dir.join(n).exists())
 }
@@ -125,17 +125,17 @@ pub fn stop_hint() -> String {
     }
 }
 
-/// True when `table` still holds lines marked by v2.2.4.
+/// True when `table` still holds lines marked by v2.2.7.
 fn has_old_cron(table: &str) -> bool {
     table.lines().any(|l| l.trim_end().ends_with(OLD_CRON_MARK))
 }
 
-/// This process runs inside the v2.2.4 unit (Linux: the cgroup names it).
+/// This process runs inside the v2.2.7 unit (Linux: the cgroup names it).
 pub fn inside_old_unit() -> bool {
     std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|t| t.contains(OLD_UNIT))
 }
 
-/// After a v2.2.4 update the program may exist only as `claude-sync-cli`: keep a copy under the
+/// After a v2.2.7 update the program may exist only as `claude-sync-cli`: keep a copy under the
 /// new name next to it and use that in a unit or cron line; the current path when the copy fails.
 fn stable_exe(exe: &Path) -> PathBuf {
     let stem = exe.file_stem().and_then(|s| s.to_str());
@@ -189,7 +189,7 @@ pub enum Moved {
     Done(String),
 }
 
-/// Put the daemon under `agent-sync-daemon.service` and retire a v2.2.4 `claude-sync.service`, in an
+/// Put the daemon under `agent-sync-daemon.service` and retire a v2.2.7 `claude-sync.service`, in an
 /// order that never leaves the machine without a running unit:
 /// 1. write and enable the new unit (a failure removes it again; the old one was not touched);
 /// 2. `inside_old` false: stop the old unit, which frees the lock; `inside_old` true: this process
@@ -282,7 +282,7 @@ pub fn move_unit(
     Ok(Moved::Done(msg))
 }
 
-/// At the daemon's start, before it takes `daemon.lock`: move what v2.2.4 installed to the new
+/// At the daemon's start, before it takes `daemon.lock`: move what v2.2.7 installed to the new
 /// names. Returns `(true, ..)` when this daemon ran in the old unit and the new unit now runs
 /// the daemon, so this process must end. A daemon started by hand, or already under the new
 /// unit, touches no unit. The crontab lines are rewritten whatever started it. Never an error:

@@ -9,7 +9,13 @@ Thanks for helping. Issues and pull requests are welcome. For a big change, open
 
 ## Set up
 
-You need Rust (stable), Node 22 or later, and pnpm. The [README](README.md#building-from-source) shows how to run the app. The design is in [docs/architecture.md](docs/architecture.md); keep it in step with your change.
+You need Rust (stable), Node 22 or later, and pnpm. [Building from source](docs/building.md) shows how to run the app. The design is in [docs/architecture.md](docs/architecture.md); keep it in step with your change.
+
+## Working with an agent
+
+You can hand an issue to your own Claude or Codex. Point it at the issue, `AGENTS.md` and [What we tried](docs/what-we-tried.md), and tell it to stop when the issue's "Done when" list is met. Read the result yourself before you open the pull request: you are its author.
+
+The app's design is being reworked in [#300](https://github.com/MehdiMamas/agent-sync/issues/300). Until that is settled, please don't change how screens look or are laid out.
 
 ## Checks
 

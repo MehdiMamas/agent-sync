@@ -512,7 +512,7 @@ impl Core {
         if let Err(e) = self.reconcile_jobs(true) {
             let _ = self
                 .db
-                .add_notification("job", &format!("jobs: {e}"), None, self.now());
+                .add_notification("job-error", &format!("jobs: {e}"), None, self.now());
         }
     }
 

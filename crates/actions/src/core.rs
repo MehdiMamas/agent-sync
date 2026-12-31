@@ -28,11 +28,12 @@ pub struct Env {
     pub device: String,
     /// The process list and the kill for the v1 daemon hand-over.
     pub procs: Arc<dyn crate::handover::Procs>,
-    /// The move to the scheduled runner (`runner.rs`).
-    pub runner: Arc<dyn crate::runner::Runner>,
     /// A test or dev home: personal memory never turns itself on or offers itself (v1 does,
     /// and stays the default); `PersonalOn` still works.
     pub no_auto_personal: bool,
+    /// The sign-in another tool holds (`gh auth token`), asked at most once a minute while
+    /// signed out or refused. `None`: never asked (tests, the CLI daemon, which asks itself).
+    pub gh: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
 }
 
 /// The keychain (or a test map) behind one clonable handle.
@@ -64,6 +65,10 @@ pub struct Core {
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) tx: Option<WeakSender<Msg>>,
     pub(crate) expired: Option<String>,
+    /// When `gh` was last asked, and whether the sign-in notice was already raised.
+    pub(crate) last_gh: i64,
+    pub(crate) gh_misses: u32,
+    pub(crate) signin_noted: bool,
     pub(crate) schedule: Schedule,
     pub(crate) invitations: Vec<InvitationView>,
     pub(crate) discoverable: Vec<crate::model::DiscoverView>,
@@ -74,8 +79,6 @@ pub struct Core {
     /// The personal repo's name once looked up (see `personal.rs`); the view never calls GitHub.
     pub(crate) personal_repo: std::sync::Mutex<Option<&'static str>>,
     pub(crate) syncing: bool,
-    /// The background step of the runner move (`runner.rs`), until the next sync takes it.
-    pub(crate) runner_rx: Option<std::sync::mpsc::Receiver<crate::runner::Step>>,
     /// Groups whose `claude` calls run in a task now (only the actor changes state).
     pub(crate) plugins_running: std::collections::HashSet<String>,
     pub(crate) plugin_backoff: std::collections::HashMap<String, crate::plugins::Backoff>,
@@ -249,6 +252,9 @@ impl Core {
             cancel: Arc::default(),
             tx: None,
             expired: None,
+            last_gh: 0,
+            gh_misses: 0,
+            signin_noted: false,
             schedule: Schedule::default(),
             invitations: vec![],
             discoverable: vec![],
@@ -256,7 +262,6 @@ impl Core {
             current: Default::default(),
             personal_repo: Default::default(),
             syncing: false,
-            runner_rx: None,
             plugins_running: Default::default(),
             plugin_backoff: Default::default(),
             jobs_env: crate::jobs::JobsEnv::system(&home_path),
@@ -490,6 +495,7 @@ impl Core {
             let _ = self.sync_now();
             self.routine = false;
         }
+        self.self_heal();
         self.note_expired();
         if self.now() - self.last_flush >= 60 {
             self.last_flush = self.now();
@@ -752,8 +758,8 @@ mod tests {
             now: Arc::new(|| 1),
             device: "laptop".into(),
             procs: Arc::new(crate::handover::NoProcs),
-            runner: Arc::new(crate::runner::NoRunner),
             no_auto_personal: false,
+            gh: None,
         };
         e.procs = procs;
         e
@@ -826,8 +832,8 @@ mod tests {
             now: Arc::new(|| 1),
             device: "laptop".into(),
             procs: Arc::new(crate::handover::NoProcs),
-            runner: Arc::new(crate::runner::NoRunner),
             no_auto_personal: false,
+            gh: None,
         };
         let c = Core::open(env).unwrap();
         c.db.add_group("zed/team", false).unwrap();
@@ -850,80 +856,27 @@ mod tests {
         assert_eq!(status("ok"), (GroupStatus::Synced, None));
     }
 
-    /// The runner move (`runner.rs`): what the machine lacks, and what install did.
-    struct FakeRunner {
-        missing: std::sync::Mutex<Vec<&'static str>>,
-        fail: std::sync::atomic::AtomicBool,
-        /// one entry per install: was it the transition one
-        installs: std::sync::Mutex<Vec<bool>>,
-        missing_calls: std::sync::atomic::AtomicU32,
-        panic: std::sync::atomic::AtomicBool,
-        clock: Arc<std::sync::atomic::AtomicI64>,
-    }
-    impl FakeRunner {
-        fn installs(&self) -> Vec<bool> {
-            self.installs.lock().unwrap().clone()
-        }
-    }
-    impl crate::runner::Runner for FakeRunner {
-        fn missing(&self) -> Vec<&'static str> {
-            self.missing_calls
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            assert!(
-                !self.panic.load(std::sync::atomic::Ordering::SeqCst),
-                "boom"
-            );
-            self.missing.lock().unwrap().clone()
-        }
-        fn install(
-            &self,
-            _: &std::path::Path,
-            transition: bool,
-        ) -> std::result::Result<(), String> {
-            self.installs.lock().unwrap().push(transition);
-            if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
-                Err("no network".into())
-            } else {
-                Ok(())
-            }
-        }
-        fn scheduled(&self) -> bool {
-            true
-        }
-    }
-
-    fn runner_core(dir: &std::path::Path, missing: Vec<&'static str>) -> (Core, Arc<FakeRunner>) {
-        let clock = Arc::new(std::sync::atomic::AtomicI64::new(1_000));
-        let fake = Arc::new(FakeRunner {
-            missing: std::sync::Mutex::new(missing),
-            fail: Default::default(),
-            installs: Default::default(),
-            missing_calls: Default::default(),
-            panic: Default::default(),
-            clock: clock.clone(),
-        });
-        let mut env = env_with(dir, Arc::new(crate::handover::NoProcs));
-        env.runner = fake.clone();
-        env.now = Arc::new(move || clock.load(std::sync::atomic::Ordering::SeqCst));
-        let c = Core::open(env).unwrap();
-        c.db.add_group("MehdiMamas/agent-sync-data", false).unwrap();
+    /// A joined group and, beside it, the clone the scheduled script keeps of it.
+    fn script_core(dir: &std::path::Path) -> Core {
+        let git = dir.join(".agent-sync/agent-sync-data/.git");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::write(
+            git.join("config"),
+            "[remote \"origin\"]\n\turl = https://github.com/ann/agent-sync-data\n",
+        )
+        .unwrap();
+        let c = Core::open(env_with(dir, Arc::new(crate::handover::NoProcs))).unwrap();
+        c.db.add_group(GROUP, false).unwrap();
         c.db.add_group("zed/team", false).unwrap();
-        (c, fake)
+        c
     }
 
-    /// One sync's worth of the move: start the step, wait for it, apply it.
-    fn round(c: &mut Core) {
-        c.migrate_to_runner();
-        c.runner_settle();
+    fn done(c: &Core) {
+        Store::write(&c.db, "runner/done", b"1").unwrap();
     }
 
     fn applied_file(dir: &std::path::Path, text: &str) {
-        std::fs::create_dir_all(dir.join(".agent-sync")).unwrap();
         std::fs::write(dir.join(".agent-sync/applied"), text).unwrap();
-    }
-
-    fn skills_ok(dir: &std::path::Path) {
-        std::fs::write(dir.join(".agent-sync/skills-ok"), "").unwrap();
     }
 
     fn off(c: &Core, repo: &str) -> bool {
@@ -933,51 +886,8 @@ mod tests {
             .any(|g| g.repo == repo && g.off)
     }
 
-    fn notes(c: &Core) -> Vec<String> {
-        c.db.notifications(50)
-            .unwrap()
-            .into_iter()
-            .map(|n| n.text)
-            .collect()
-    }
-
-    const GROUP: &str = "MehdiMamas/agent-sync-data";
-
-    #[test]
-    fn migrate_goes_transition_then_group_off_then_full_and_is_done_only_when_all_is_fresh() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec![]);
-        round(&mut c);
-        assert_eq!(fake.installs(), [true], "first the side-by-side install");
-        round(&mut c);
-        assert_eq!(
-            fake.installs(),
-            [true],
-            "no stamp yet: wait, no second install"
-        );
-        assert!(!off(&c, GROUP));
-        // the transition stamp: only now does this app stop delivering, then the full install
-        applied_file(dir.path(), "abc123 rules,hooks 1");
-        round(&mut c);
-        assert!(off(&c, GROUP) && !off(&c, "zed/team"));
-        assert!(notes(&c).is_empty(), "not done yet");
-        round(&mut c);
-        assert_eq!(fake.installs(), [true, false]);
-        // `all` without the skills marker is not done: skills would be missing
-        applied_file(dir.path(), "abc123 all ");
-        round(&mut c);
-        assert!(notes(&c).is_empty());
-        skills_ok(dir.path());
-        round(&mut c);
-        assert_eq!(notes(&c), [crate::runner::DONE]);
-        // done: nothing again, and a group switched back on is put off by the next pass
-        c.db.set_group_off(GROUP, false).unwrap();
-        round(&mut c);
-        let _ = c.run_pass();
-        assert!(off(&c, GROUP));
-        assert_eq!(notes(&c).len(), 1);
-        assert_eq!(fake.installs().len(), 2);
-    }
+    /// Joined under the name from before the rename; the script's clone has the new one.
+    const GROUP: &str = "ann/claude-sync-data";
 
     fn block_written(dir: &std::path::Path) -> bool {
         std::fs::read_to_string(dir.join(".claude/CLAUDE.md"))
@@ -987,8 +897,8 @@ mod tests {
     #[test]
     fn a_script_group_never_reports_local_edits() {
         let dir = tempfile::tempdir().unwrap();
-        let (c, _fake) = runner_core(dir.path(), vec![]);
-        let _ = Store::write(&c.db, "runner/done", b"1");
+        let c = script_core(dir.path());
+        done(&c);
         // the script rewrites the group's files; none of them is the member's edit to share
         assert!(matches!(c.edits_list(GROUP), Ok(Event::Edits(v)) if v.is_empty()));
     }
@@ -996,7 +906,7 @@ mod tests {
     #[test]
     fn a_script_group_shows_when_the_script_last_applied_it() {
         let dir = tempfile::tempdir().unwrap();
-        let (c, _fake) = runner_core(dir.path(), vec![]);
+        let c = script_core(dir.path());
         let last = |c: &Core| {
             c.snapshot()
                 .groups
@@ -1006,13 +916,11 @@ mod tests {
                 .last_sync
         };
         let before = last(&c);
-        let stamp = dir.path().join(".agent-sync");
-        std::fs::create_dir_all(&stamp).unwrap();
-        std::fs::write(stamp.join("applied"), "abc all\n").unwrap();
-        // before the move is done the app's own time stays
+        applied_file(dir.path(), "abc all\n");
+        // before the script takes over the app's own time stays
         assert_eq!(last(&c), before);
-        let _ = Store::write(&c.db, "runner/done", b"1");
-        let t = std::fs::metadata(stamp.join("applied"))
+        done(&c);
+        let t = std::fs::metadata(dir.path().join(".agent-sync/applied"))
             .unwrap()
             .modified()
             .unwrap();
@@ -1021,11 +929,11 @@ mod tests {
     }
 
     #[test]
-    fn after_the_move_turning_the_group_on_changes_nothing_and_writes_no_block() {
+    fn turning_a_script_group_on_changes_nothing_and_writes_no_block() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut c, _fake) = runner_core(dir.path(), vec![]);
-        let _ = Store::write(&c.db, "runner/done", b"1");
-        for repo in [GROUP, "mehdimamas/agent-sync-data"] {
+        let mut c = script_core(dir.path());
+        done(&c);
+        for repo in [GROUP, "Ann/agent-sync-data"] {
             assert!(c.script_group(repo));
         }
         assert!(!c.script_group("zed/team"));
@@ -1041,7 +949,7 @@ mod tests {
         ch.group(GROUP, 5).off = false;
         ch.save(&c.db).unwrap();
         let _ = c.run_pass();
-        assert!(off(&c, GROUP));
+        assert!(off(&c, GROUP) && !off(&c, "zed/team"));
         assert!(!block_written(dir.path()));
         // the data the window gets
         let snap = c.snapshot();
@@ -1054,9 +962,9 @@ mod tests {
     }
 
     #[test]
-    fn before_the_move_is_done_the_group_turns_on_and_off_as_before() {
+    fn a_group_with_no_script_turns_on_and_off_as_before() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut c, _fake) = runner_core(dir.path(), vec![]);
+        let mut c = script_core(dir.path());
         assert!(!c.script_group(GROUP));
         c.set_off(GROUP, true).unwrap();
         assert!(off(&c, GROUP));
@@ -1068,187 +976,41 @@ mod tests {
     }
 
     #[test]
-    fn the_done_notice_says_how_to_go_back() {
-        assert!(crate::runner::DONE.contains(
-            "run the uninstall script, reinstall Agent Sync 2.1.1, turn the group back on"
-        ));
-        assert!(!crate::runner::DONE.contains("v2-final"));
-    }
-
-    #[test]
-    fn migrate_skips_a_machine_without_that_group() {
+    fn a_script_seen_delivering_everything_takes_its_group_over_and_no_other() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec![]);
-        c.db.remove_group(GROUP).unwrap();
+        let c = script_core(dir.path());
+        let skills = dir.path().join(".agent-sync/skills-ok");
+        let stamp = dir.path().join(".agent-sync/applied");
+        // only part of it, or no skills yet: the app keeps delivering
+        std::fs::write(&skills, "").unwrap();
+        applied_file(dir.path(), "abc123 rules,hooks 1");
+        c.script_heal();
+        assert!(!off(&c, GROUP));
+        std::fs::remove_file(&skills).unwrap();
         applied_file(dir.path(), "abc123 all ");
-        skills_ok(dir.path());
-        round(&mut c);
-        assert!(fake.installs().is_empty());
-        assert!(!off(&c, "zed/team"));
-        assert!(notes(&c).is_empty());
-    }
-
-    #[test]
-    fn migrate_keeps_the_old_way_names_what_is_missing_once_and_backs_off() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(
-            dir.path(),
-            vec![
-                "bash",
-                "the GitHub CLI signed in: install it, then run `gh auth login`",
-            ],
-        );
-        let calls = || fake.missing_calls.load(std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        round(&mut c);
-        assert_eq!(calls(), 1, "inside the first hour nothing is retried");
-        assert!(fake.installs().is_empty());
+        c.script_heal();
         assert!(!off(&c, GROUP));
-        let n = notes(&c);
-        assert_eq!(n.len(), 1);
-        assert!(n[0].contains("bash; the GitHub CLI signed in") && n[0].contains("gh auth login"));
-        // an hour later it looks again, still missing: same text, no second notice, wait doubles
-        fake.clock
-            .fetch_add(3601, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        assert_eq!(calls(), 2);
-        fake.clock
-            .fetch_add(3601, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        assert_eq!(calls(), 2, "second wait is two hours");
-        fake.clock
-            .fetch_add(3601, std::sync::atomic::Ordering::SeqCst);
-        fake.missing.lock().unwrap().clear();
-        round(&mut c);
-        assert_eq!(fake.installs(), [true]);
-        assert_eq!(notes(&c).len(), 1);
+        // an old stamp: the script may be gone
+        std::fs::write(&skills, "").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 3600);
+        let f = std::fs::File::options().write(true).open(&stamp).unwrap();
+        f.set_modified(old).unwrap();
+        drop(f);
+        c.script_heal();
+        assert!(!off(&c, GROUP) && !c.script_group(GROUP));
+        applied_file(dir.path(), "abc123 all ");
+        c.script_heal();
+        assert!(off(&c, GROUP) && c.script_group(GROUP));
+        assert!(!off(&c, "zed/team") && !c.script_group("zed/team"));
     }
 
     #[test]
-    fn migrate_retries_a_failed_install_with_backoff_and_says_so_once() {
+    fn without_the_scripts_clone_no_group_is_taken_over() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec![]);
-        fake.fail.store(true, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        round(&mut c);
-        assert_eq!(fake.installs().len(), 1);
-        assert_eq!(notes(&c).len(), 1);
-        fake.clock
-            .fetch_add(3601, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        assert_eq!(fake.installs().len(), 2);
-        assert_eq!(notes(&c).len(), 1);
-        fake.fail.store(false, std::sync::atomic::Ordering::SeqCst);
-        fake.clock
-            .fetch_add(7201, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        assert_eq!(fake.installs().len(), 3);
-        // success resets the wait
-        applied_file(dir.path(), "abc123 rules,hooks 1");
-        round(&mut c);
-        round(&mut c);
-        assert_eq!(fake.installs(), [true, true, true, false]);
-    }
-
-    #[test]
-    fn no_stamp_six_hours_after_the_install_says_so_and_installs_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec![]);
-        round(&mut c);
-        fake.clock
-            .fetch_add(6 * 3600 + 1, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        assert!(notes(&c)[0].contains("6 hours"));
-        assert!(!off(&c, GROUP));
-        fake.clock
-            .fetch_add(3601, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        assert_eq!(fake.installs(), [true, true]);
-    }
-
-    #[test]
-    fn migrate_does_not_install_while_the_runners_lock_is_held() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec![]);
-        std::fs::create_dir_all(dir.path().join(".agent-sync/sync.lock")).unwrap();
-        round(&mut c);
-        assert!(fake.installs().is_empty());
-        assert!(notes(&c).is_empty());
-        std::fs::remove_dir(dir.path().join(".agent-sync/sync.lock")).unwrap();
-        round(&mut c);
-        assert_eq!(fake.installs(), [true]);
-    }
-
-    #[test]
-    fn the_lock_is_checked_before_the_tools() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec!["bash"]);
-        std::fs::create_dir_all(dir.path().join(".agent-sync/sync.lock")).unwrap();
-        round(&mut c);
-        assert_eq!(
-            fake.missing_calls.load(std::sync::atomic::Ordering::SeqCst),
-            0
-        );
-        assert!(notes(&c).is_empty());
-    }
-
-    #[test]
-    fn the_group_stays_on_if_a_tool_vanished_after_the_transition_install() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec![]);
-        round(&mut c);
-        applied_file(dir.path(), "abc123 rules,hooks 1");
-        *fake.missing.lock().unwrap() = vec!["bash"];
-        round(&mut c);
-        assert!(!off(&c, GROUP), "old way stays on");
-        let n = notes(&c);
-        assert_eq!(n.len(), 1);
-        assert!(n[0].contains("cannot deliver yet") && n[0].contains("bash"));
-        // short wait: ten minutes, not an hour
-        fake.clock
-            .fetch_add(601, std::sync::atomic::Ordering::SeqCst);
-        fake.missing.lock().unwrap().clear();
-        round(&mut c);
-        assert!(off(&c, GROUP));
-    }
-
-    #[test]
-    fn a_stall_loop_keeps_growing_the_wait() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec![]);
-        let hour = 3600;
-        round(&mut c); // install 1
-        fake.clock
-            .fetch_add(6 * hour + 1, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c); // stalled: fails=1, next in 1h
-        fake.clock
-            .fetch_add(hour + 1, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c); // install 2 (no reset)
-        fake.clock
-            .fetch_add(6 * hour + 1, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c); // stalled: fails=2, next in 2h
-        fake.clock
-            .fetch_add(hour + 1, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        assert_eq!(fake.installs().len(), 2, "one hour is no longer enough");
-        fake.clock
-            .fetch_add(hour, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        assert_eq!(fake.installs().len(), 3);
-    }
-
-    #[test]
-    fn a_dead_step_thread_backs_off_instead_of_spinning() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut c, fake) = runner_core(dir.path(), vec![]);
-        fake.panic.store(true, std::sync::atomic::Ordering::SeqCst);
-        round(&mut c);
-        c.migrate_to_runner(); // sees the dead thread
-        c.migrate_to_runner();
-        assert_eq!(
-            fake.missing_calls.load(std::sync::atomic::Ordering::SeqCst),
-            1
-        );
-        assert_eq!(notes(&c).len(), 1);
+        let c = script_core(dir.path());
+        done(&c);
+        std::fs::remove_dir_all(dir.path().join(".agent-sync/agent-sync-data")).unwrap();
+        c.script_heal();
+        assert!(!c.script_group(GROUP) && !off(&c, GROUP));
     }
 }

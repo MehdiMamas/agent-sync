@@ -17,7 +17,7 @@ pub const END: &str = "# <<< claude-sync peers <<<";
 pub const FROM: &str = "100.64.0.0/10,fd7a:115c:a1e0::/48";
 pub const CONF: &str = "agent-sync.conf";
 const INCLUDE: &str = "Include agent-sync.conf";
-/// v2.2.4 wrote this line; a pass drops it so the file is never included twice.
+/// v2.2.7 wrote this line; a pass drops it so the file is never included twice.
 const OLD_INCLUDE: &str = "Include claude-sync.conf";
 const STATE_FILE: &str = "ssh-peers.json";
 const KEY: &str = "id_ed25519";

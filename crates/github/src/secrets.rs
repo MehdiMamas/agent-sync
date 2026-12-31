@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const SERVICE: &str = "agent-sync";
-/// The keychain service of v2.2.4; `migrate` copies its sign-in to `SERVICE` once.
+/// The keychain service of v2.2.7; `migrate` copies its sign-in to `SERVICE` once.
 pub const OLD_SERVICE: &str = "claude-sync";
 const CURRENT: &str = "@current";
 
@@ -127,7 +127,7 @@ pub fn migrate(new: &impl SecretStore, old: &impl SecretStore) -> Result<bool> {
 #[cfg(feature = "keychain")]
 pub struct Keychain;
 
-/// The v2.2.4 service, only for `migrate_keychain`.
+/// The v2.2.7 service, only for `migrate_keychain`.
 #[cfg(feature = "keychain")]
 struct OldKeychain;
 

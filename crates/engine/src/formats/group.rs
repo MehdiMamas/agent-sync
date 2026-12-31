@@ -5,11 +5,11 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub const FILE: &str = "agent-sync.json";
-/// What v2.2.4 wrote: a repo that has it (and no new file) is still a group.
+/// What v2.2.7 wrote: a repo that has it (and no new file) is still a group.
 pub const OLD_FILE: &str = "claude-sync.json";
 pub const SCHEMA: u32 = 1;
 pub const TOPIC: &str = "agent-sync-group";
-/// The topic v2.2.4 put on a group repo; still recognised.
+/// The topic v2.2.7 put on a group repo; still recognised.
 pub const OLD_TOPIC: &str = "claude-sync-group";
 
 /// Whether a repo's topics mark it as a group.
